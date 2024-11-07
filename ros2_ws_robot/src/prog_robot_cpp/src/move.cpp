@@ -1,8 +1,9 @@
 #include <memory>
 #include <thread>
 #include <rclcpp/rclcpp.hpp>
-#include <moveit/move_group_interface/move_group_interface.h>
-#include <moveit_visual_tools/moveit_visual_tools.h>
+// #include <moveit/move_group_interface/move_group_interface.h>
+#include "/home/julien/Documents/ros/robot_arm/ros2_ws_robot/src/prog_robot_cpp/include/prog_robot_cpp/move_group_interface_improved.h"
+// #include <moveit_visual_tools/moveit_visual_tools.h>
 #include <tf2_ros/transform_listener.h>
 #include <tf2_ros/buffer.h>
 #include <tf2_geometry_msgs/tf2_geometry_msgs.hpp>
@@ -20,10 +21,11 @@ class Move : public rclcpp::Node
 {
   public:
     Move(); 
+    void plan_and_execute(moveit::planning_interface::MoveGroupInterface& group_);
 
     moveit::planning_interface::MoveGroupInterface move_group_;
     moveit::planning_interface::MoveGroupInterface gripper_group_;
-    moveit_visual_tools::MoveItVisualTools visual_tools_;
+    // moveit_visual_tools::MoveItVisualTools visual_tools_;
     rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr pose_subscription_;
     rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr gripper_subscription_;
     rclcpp::TimerBase::SharedPtr timer_;
@@ -31,6 +33,8 @@ class Move : public rclcpp::Node
     // Créer un listener pour recevoir les transformations entre les repères
     tf2_ros::Buffer tf_buffer_;
     tf2_ros::TransformListener tf_listener_;
+
+    int speed;
 
     // Create a ROS logger
     // auto const this->logger = rclcpp::get_logger("move");
@@ -53,7 +57,7 @@ class Move : public rclcpp::Node
 Move::Move() : Node("move", rclcpp::NodeOptions().automatically_declare_parameters_from_overrides(true)),
                move_group_(std::shared_ptr<rclcpp::Node>(std::move(this)), "robot_arm"),
                gripper_group_(std::shared_ptr<rclcpp::Node>(std::move(this)), "hand"),
-               visual_tools_(std::shared_ptr<rclcpp::Node>(std::move(this)), "base_link", rviz_visual_tools::RVIZ_MARKER_TOPIC, move_group_.getRobotModel()),
+            //    visual_tools_(std::shared_ptr<rclcpp::Node>(std::move(this)), "base_link", rviz_visual_tools::RVIZ_MARKER_TOPIC, move_group_.getRobotModel()),
                tf_buffer_(this->get_clock()),
                tf_listener_(tf_buffer_)
 {
@@ -95,6 +99,47 @@ Move::Move() : Node("move", rclcpp::NodeOptions().automatically_declare_paramete
     // std::cout << transformation_matrix.matrix() << std::endl;
 
     RCLCPP_INFO(this->get_logger(), "Initialization successful.");
+}
+
+void Move::plan_and_execute(moveit::planning_interface::MoveGroupInterface& group_)
+{
+
+    // visual_tools_.deleteAllMarkers();
+    // visual_tools_.loadRemoteControl();
+
+    // auto const draw_title = [visual_tools_ = &this->visual_tools_](auto text) {
+    //     auto const text_pose = [] {
+    //         auto msg = Eigen::Isometry3d::Identity();
+    //         msg.translation().z() = 1.0;  // Place text 1m above the base link
+    //         return msg;
+    //     }();
+    //     visual_tools_->publishText(text_pose, text, rviz_visual_tools::WHITE, rviz_visual_tools::XLARGE);
+    // };
+    // auto const prompt = [visual_tools_ = &this->visual_tools_](auto text) {
+    //     visual_tools_->prompt(text);
+    // };
+    // auto const draw_trajectory_tool_path = 
+    // [visual_tools_ = &this->visual_tools_, jmg = this->move_group_.getRobotModel()->getJointModelGroup("robot_arm")](auto const trajectory) {
+    //     visual_tools_->publishTrajectoryLine(trajectory, jmg);
+    // };
+
+    // draw_title("Planning");
+    // visual_tools_.trigger();
+
+    moveit::planning_interface::MoveGroupInterface::Plan plan;
+    if (group_.plan(plan)) {
+        // draw_trajectory_tool_path(plan.trajectory_);
+        // visual_tools_.trigger();
+        // // prompt("Press 'Next' in the RvizVisualToolsGui window to execute");
+        // draw_title("Executing");
+        // visual_tools_.trigger();
+        group_.execute(plan);
+    } else {
+        // draw_title("Planning Failed!");
+        // visual_tools_.trigger();
+        RCLCPP_ERROR(this->get_logger(), "Planning failed!");
+        // RCLCPP_ERROR(this->logger, "Planning failed!");
+    }
 }
 
 Eigen::Matrix4d Move::get_transformation_matrix(const geometry_msgs::msg::TransformStamped transform)
@@ -175,6 +220,8 @@ void Move::pose_callback(const std_msgs::msg::Float32MultiArray msg0)
     }
     RCLCPP_INFO(this->get_logger(), "[POSE] I heard: '%s'", stream.str().c_str());
 
+    this->speed = msg0.data[6];
+
     /*-------------------*/
     /* Set a target Pose */
     /*-------------------*/
@@ -222,45 +269,27 @@ void Move::timer_callback()
 {
     if (!all_poses.empty())
     {
-        
-        /*-----------------------------------*/
-        /* Create closures for visualization */
-        /*-----------------------------------*/
-        visual_tools_.deleteAllMarkers();
-        visual_tools_.loadRemoteControl();
-
+ 
         // move_group_.setPlanningTime(10.0);
-        move_group_.allowReplanning(true);
+        // move_group_.allowReplanning(true);
+        move_group_.setMaxVelocityScalingFactor(this->speed/100);
+        // move_group_.setPlannerId("PTP");
 
-        auto const draw_title = [visual_tools_ = &this->visual_tools_](auto text) {
-        auto const text_pose = [] {
-            auto msg = Eigen::Isometry3d::Identity();
-            msg.translation().z() = 1.0;  // Place text 1m above the base link
-            return msg;
-        }();
-        visual_tools_->publishText(text_pose, text, rviz_visual_tools::WHITE, rviz_visual_tools::XLARGE);
-        };
-        // auto const prompt = [visual_tools_ = &this->visual_tools_](auto text) {
-        //     visual_tools_->prompt(text);
-        // };
-        auto const draw_trajectory_tool_path = 
-        [visual_tools_ = &this->visual_tools_, jmg = this->move_group_.getRobotModel()->getJointModelGroup("robot_arm")](auto const trajectory) {
-            visual_tools_->publishTrajectoryLine(trajectory, jmg);
-        };
-
-
-        
+        /*---------------------*/
+        /* Get the target pose */
+        /*---------------------*/
 
         geometry_msgs::msg::Pose const target_pose = all_poses.front();
         all_poses.erase(all_poses.begin());
         
-        /*-------------------*/
-        /* Move the Gripper  */
-        /*-------------------*/
-
+  
         if (target_pose.position.x == 0.0 && target_pose.position.y == 0.0 && target_pose.position.z == 0.0 
             && target_pose.orientation.x == 0.0 && target_pose.orientation.y == 0.0 && target_pose.orientation.z == 0.0) 
         {
+            /*-------------------*/
+            /* Move the Gripper  */
+            /*-------------------*/
+
             int theta = static_cast<int>(target_pose.orientation.w);
 
             if (theta < 135)
@@ -274,75 +303,23 @@ void Move::timer_callback()
                 RCLCPP_INFO(this->get_logger(), "[GRIPPER] Fermeture du gripper.");
             }
             
-            /*-----------------------------------*/
-            /* Create a plan to that target pose */
-            /*-----------------------------------*/
+            plan_and_execute(gripper_group_);
 
-            // prompt("Press 'Next' in the RvizVisualToolsGui window to plan");
-            draw_title("Planning");
-            visual_tools_.trigger();
-            moveit::planning_interface::MoveGroupInterface::Plan my_plan;
-            auto const ok = static_cast<bool>(gripper_group_.plan(my_plan));
-            auto const [success, plan] = std::make_pair(ok, my_plan);
-
-
-            /*------------------*/
-            /* Execute the plan */
-            /*------------------*/
-            
-            if (success) {
-                draw_trajectory_tool_path(plan.trajectory_);
-                visual_tools_.trigger();
-                // prompt("Press 'Next' in the RvizVisualToolsGui window to execute");
-                draw_title("Executing");
-                visual_tools_.trigger();
-                gripper_group_.execute(plan);
-            } else {
-                draw_title("Planning Failed!");
-                visual_tools_.trigger();
-                RCLCPP_ERROR(this->get_logger(), "Planning failed!");
-                // RCLCPP_ERROR(this->logger, "Planning failed!");
-            }
             rclcpp::sleep_for(std::chrono::seconds(2));
         }
 
-        /*-------------------*/
-        /* Set a target Pose */
-        /*-------------------*/
+        
         
         else 
         {
+            /*-------------------*/
+            /* Set a target Pose */
+            /*-------------------*/ 
+
             move_group_.setPoseTarget(target_pose);
-        
-            /*-----------------------------------*/
-            /* Create a plan to that target pose */
-            /*-----------------------------------*/
 
-            // prompt("Press 'Next' in the RvizVisualToolsGui window to plan");
-            draw_title("Planning");
-            visual_tools_.trigger();
-            moveit::planning_interface::MoveGroupInterface::Plan my_plan;
-            auto const ok = static_cast<bool>(move_group_.plan(my_plan));
-            auto const [success, plan] = std::make_pair(ok, my_plan);
+            plan_and_execute(move_group_);
 
-
-            /*------------------*/
-            /* Execute the plan */
-            /*------------------*/
-            
-            if (success) {
-                draw_trajectory_tool_path(plan.trajectory_);
-                visual_tools_.trigger();
-                // prompt("Press 'Next' in the RvizVisualToolsGui window to execute");
-                draw_title("Executing");
-                visual_tools_.trigger();
-                move_group_.execute(plan);
-            } else {
-                draw_title("Planning Failed!");
-                visual_tools_.trigger();
-                RCLCPP_ERROR(this->get_logger(), "Planning failed!");
-                // RCLCPP_ERROR(this->logger, "Planning failed!");
-            }
             rclcpp::sleep_for(std::chrono::seconds(1));
         }
 

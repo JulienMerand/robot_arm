@@ -79,6 +79,7 @@ class _ControlState extends State<Control> {
   late Ros ros;
   late Topic jointStatesPub;
   late Topic eulerPosPub;
+  late Topic gripperStatePub;
 
   @override
   void initState() {
@@ -98,9 +99,17 @@ class _ControlState extends State<Control> {
         reconnectOnClose: true,
         queueLength: 10,
         queueSize: 10);
+    gripperStatePub = Topic(
+        ros: ros,
+        name: '/controller/gripper_state',
+        type: "std_msgs/Int32",
+        reconnectOnClose: true,
+        queueLength: 10,
+        queueSize: 10);
     ros.connect();
     jointStatesPub.advertise();
     eulerPosPub.advertise();
+    gripperStatePub.advertise();
     super.initState();
   }
 
@@ -123,7 +132,7 @@ class _ControlState extends State<Control> {
     return MaterialApp(
       home: Scaffold(
         appBar: AppBar(
-          title: const Text("Joints Control"),
+          title: const Text("Move the robot"),
           backgroundColor: Colors.teal,
           leading: IconButton(
             icon: const Icon(Icons.keyboard_arrow_left),
@@ -134,13 +143,14 @@ class _ControlState extends State<Control> {
           ),
         ),
         body: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Center(
               child: Column(
             children: [
-              const SizedBox(height: 20),
+              const SizedBox(height: 5),
               Center(
                 child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     ElevatedButton(
                         onPressed: () {
@@ -150,7 +160,6 @@ class _ControlState extends State<Control> {
                         },
                         style: buttonStyle,
                         child: const Text("0.01")),
-                    // const SizedBox(width: 10),
                     ElevatedButton(
                         onPressed: () {
                           setState(() {
@@ -159,7 +168,6 @@ class _ControlState extends State<Control> {
                         },
                         style: buttonStyle,
                         child: const Text("0.1")),
-                    // const SizedBox(width: 10),
                     ElevatedButton(
                         onPressed: () {
                           setState(() {
@@ -168,7 +176,6 @@ class _ControlState extends State<Control> {
                         },
                         style: buttonStyle,
                         child: const Text("1")),
-                    // const SizedBox(width: 10),
                     ElevatedButton(
                         onPressed: () {
                           setState(() {
@@ -177,7 +184,6 @@ class _ControlState extends State<Control> {
                         },
                         style: buttonStyle,
                         child: const Text("10")),
-                    // const SizedBox(width: 10),
                     IconButton(
                         onPressed: () {
                           setState(() {
@@ -191,10 +197,10 @@ class _ControlState extends State<Control> {
                   ],
                 ),
               ),
-              // const SizedBox(height: 10),
               Column(
                 children: List.generate(joint.length, (index) {
                   return Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(joint[index].name),
                       IconButton(
@@ -213,7 +219,7 @@ class _ControlState extends State<Control> {
                           icon: const Icon(Icons.arrow_left)),
                       Expanded(
                         child: SizedBox(
-                          height: 30,
+                          height: 25,
                           child: LinearProgressIndicator(
                             value: ((joint[index].value - joint[index].lower) /
                                 (joint[index].upper - joint[index].lower)),
@@ -243,12 +249,14 @@ class _ControlState extends State<Control> {
                   );
                 }),
               ),
-              const SizedBox(height: 5),
+              // const SizedBox(height: 5),
 // Joysticks
               Expanded(
+                flex: 8,
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
+                    // Rotations
                     Container(
                       padding: const EdgeInsets.all(0.0),
                       child: Column(
@@ -256,16 +264,16 @@ class _ControlState extends State<Control> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              SizedBox(
-                                width: 30,
-                                child: ElevatedButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        eulerPos[3] -= increment;
-                                      });
-                                      publishPose();
-                                    },
-                                    child: const Text("-")),
+                              IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    eulerPos[3] -= increment;
+                                  });
+                                  publishPose();
+                                },
+                                icon: const Image(
+                                    image: AssetImage('assets/moins.png')),
+                                iconSize: 30,
                               ),
                               IconButton(
                                 onPressed: () {
@@ -279,16 +287,16 @@ class _ControlState extends State<Control> {
                                         AssetImage('assets/fleche_haut.png')),
                                 iconSize: 30,
                               ),
-                              SizedBox(
-                                width: 30,
-                                child: ElevatedButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        eulerPos[3] += increment;
-                                      });
-                                      publishPose();
-                                    },
-                                    child: const Text("+")),
+                              IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    eulerPos[3] += increment;
+                                  });
+                                  publishPose();
+                                },
+                                icon: const Image(
+                                    image: AssetImage('assets/plus.png')),
+                                iconSize: 30,
                               ),
                             ],
                           ),
@@ -307,7 +315,16 @@ class _ControlState extends State<Control> {
                                         AssetImage('assets/fleche_gauche.png')),
                                 iconSize: 30,
                               ),
-                              const SizedBox(width: 50),
+                              const SizedBox(
+                                width: 50,
+                                child: Text(
+                                  "R",
+                                  style: TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.bold),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
                               IconButton(
                                 onPressed: () {
                                   setState(() {
@@ -342,6 +359,7 @@ class _ControlState extends State<Control> {
                       ),
                     ),
                     const SizedBox(width: 20),
+                    // Translations
                     Container(
                       padding: const EdgeInsets.all(0.0),
                       child: Column(
@@ -349,16 +367,16 @@ class _ControlState extends State<Control> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              SizedBox(
-                                width: 30,
-                                child: ElevatedButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        eulerPos[2] -= increment;
-                                      });
-                                      publishPose();
-                                    },
-                                    child: const Text("-")),
+                              IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    eulerPos[2] -= increment;
+                                  });
+                                  publishPose();
+                                },
+                                icon: const Image(
+                                    image: AssetImage('assets/moins.png')),
+                                iconSize: 30,
                               ),
                               IconButton(
                                 onPressed: () {
@@ -372,16 +390,16 @@ class _ControlState extends State<Control> {
                                         AssetImage('assets/fleche_haut.png')),
                                 iconSize: 30,
                               ),
-                              SizedBox(
-                                width: 30,
-                                child: ElevatedButton(
-                                    onPressed: () {
-                                      setState(() {
-                                        eulerPos[2] += increment;
-                                      });
-                                      publishPose();
-                                    },
-                                    child: const Text("+")),
+                              IconButton(
+                                onPressed: () {
+                                  setState(() {
+                                    eulerPos[2] += increment;
+                                  });
+                                  publishPose();
+                                },
+                                icon: const Image(
+                                    image: AssetImage('assets/plus.png')),
+                                iconSize: 30,
                               ),
                             ],
                           ),
@@ -400,7 +418,16 @@ class _ControlState extends State<Control> {
                                         AssetImage('assets/fleche_gauche.png')),
                                 iconSize: 30,
                               ),
-                              const SizedBox(width: 50),
+                              const SizedBox(
+                                width: 50,
+                                child: Text(
+                                  "T",
+                                  style: TextStyle(
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.bold),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
                               IconButton(
                                 onPressed: () {
                                   setState(() {
@@ -434,6 +461,39 @@ class _ControlState extends State<Control> {
                         ],
                       ),
                     ),
+                  ],
+                ),
+              ),
+              const SizedBox(
+                height: 10,
+              ),
+              Expanded(
+                flex: 2,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    ElevatedButton(
+                        onPressed: () {
+                          Map<String, int> json = {"data": 1};
+                          gripperStatePub.publish(json);
+                        },
+                        child: const Text(
+                          "OPEN",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold),
+                        )),
+                    ElevatedButton(
+                        onPressed: () {
+                          Map<String, int> json = {"data": 0};
+                          gripperStatePub.publish(json);
+                        },
+                        child: const Text(
+                          "CLOSE",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold),
+                        )),
                   ],
                 ),
               ),
