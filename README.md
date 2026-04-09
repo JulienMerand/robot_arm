@@ -1,5 +1,8 @@
 # Ongoing project...
 
+Delayed due to my PhD Thesis...
+
+
 ## Projet Robot 6 axes - Package ROS2 Humble
 
 As a personnal project, I 3D printed and assembled a 6 DoF robot arm.
