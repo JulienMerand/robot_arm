@@ -17,11 +17,10 @@ def generate_launch_description():
                 PythonLaunchDescriptionSource([
                     FindPackageShare("prog_robot_cpp"), '/launch', '/move_cpp.launch.py'])
             )
- 
+    
     pub_to_arduino_node = Node(
         package="prog_robot",
         executable="pub_to_arduino",
-        # name='pub_to_arduino'
     )
 
     scene_node = Node(
@@ -30,7 +29,7 @@ def generate_launch_description():
     )
 
     ld.add_action(rviz_moveit_launch)
-    ld.add_action(pub_to_arduino_node)
+    # ld.add_action(pub_to_arduino_node)
     ld.add_action(scene_node)
     ld.add_action(move_cpp_launch)
 

@@ -28,6 +28,8 @@ setup(
             "go_home = prog_robot.go_home:main",
             "camera = prog_robot.camera:main",
             "controller = prog_robot.controller:main",
+            "get_planned_traj = prog_robot.get_planned_traj:main",
+            "send_planned_traj = prog_robot.send_planned_traj:main",
         ],
     },
 )

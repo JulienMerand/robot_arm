@@ -12,6 +12,8 @@
   <depend>moveit_ros_planning_interface</depend>
   <depend>rclcpp</depend>
   <depend>string</depend>
+  <depend>geometry_msgs</depend>
+  <depend>tf2_ros</depend>
   <depend>moveit_visual_tools</depend>
   <depend>Eigen</depend>
 

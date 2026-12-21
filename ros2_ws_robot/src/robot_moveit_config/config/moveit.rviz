@@ -152,7 +152,7 @@ Visualization Manager:
         Colliding Link Color: 255; 0; 0
         Goal State Alpha: 0.25
         Goal State Color: 153; 193; 241
-        Interactive Marker Size: 0
+        Interactive Marker Size: 0.15
         Joint Violation Color: 255; 0; 255
         Planning Group: robot_arm
         Query Goal State: true

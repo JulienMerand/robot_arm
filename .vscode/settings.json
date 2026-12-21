@@ -1,0 +1,40 @@
+{
+    // --- Performance: keep VS Code from watching/indexing generated folders ---
+    "files.watcherExclude": {
+        "**/ros2_ws_robot/build/**": true,
+        "**/ros2_ws_robot/install/**": true,
+        "**/ros2_ws_robot/log/**": true,
+        "**/flutter_app/build/**": true,
+        "**/flutter_app/.dart_tool/**": true,
+        "**/arduino_code/.build/**": true
+    },
+    "search.exclude": {
+        "**/ros2_ws_robot/build": true,
+        "**/ros2_ws_robot/install": true,
+        "**/ros2_ws_robot/log": true,
+        "**/flutter_app/build": true,
+        "**/flutter_app/.dart_tool": true,
+        "**/arduino_code/.build": true
+    },
+    "C_Cpp.files.exclude": {
+        "**/ros2_ws_robot/build": true,
+        "**/ros2_ws_robot/install": true,
+        "**/ros2_ws_robot/log": true,
+        "**/flutter_app": true,
+        "**/arduino_code/.build": true
+    },
+
+    // --- ROS 2 ---
+    "ros.distro": "humble",
+    "cmake.ignoreCMakeListsMissing": true,
+    "python.analysis.extraPaths": [
+        "${workspaceFolder}/ros2_ws_robot/install/prog_robot/lib/python3.10/site-packages",
+        "${workspaceFolder}/ros2_ws_robot/install/tictactoe/lib/python3.10/site-packages",
+        "/home/julien/Documents/ros/ws_moveit2/install/moveit_configs_utils/lib/python3.10/site-packages",
+        "/home/julien/Documents/ros/ws_moveit2/install/launch_param_builder/lib/python3.10/site-packages",
+        "/home/julien/Documents/ros/ws_moveit2/install/srdfdom/local/lib/python3.10/dist-packages",
+        "/opt/ros/humble/lib/python3.10/site-packages",
+        "/opt/ros/humble/local/lib/python3.10/dist-packages"
+    ],
+    "ROS2.distro": "humble"
+}

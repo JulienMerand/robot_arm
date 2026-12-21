@@ -6,12 +6,13 @@ Quelques fonctions utiles.
 import math
 import numpy as np
 
-def deg2Rad(L):
+def rad2deg(L):
     '''Convertit une liste de degrés en radians'''
     res = []
     for x in L:
         res.append(x*180/math.pi)
     return res
+
 
 def ang2Step(PoseJ, unitee):
     ''' Renvoie la liste du nombre de pas à faire pour les 7 moteurs | unitee = rad/deg'''
@@ -19,11 +20,19 @@ def ang2Step(PoseJ, unitee):
     DegPerStep = 1.8/MicroStep
     GearRatio = [10.25,5.45,22,1,4.4,1]
     if unitee == "rad":
-        Ang = deg2Rad(PoseJ)
+        Ang = rad2deg(PoseJ)
     else:
         Ang = PoseJ
 
-    step = [int(-1*Ang[0]*GearRatio[0]/DegPerStep), int(1*Ang[1]*GearRatio[1]/DegPerStep), int(-1*Ang[1]*GearRatio[1]/DegPerStep), int(1*Ang[2]*GearRatio[2]/1.8), int(-1*Ang[3]*GearRatio[3]/DegPerStep), int(-1*Ang[4]*GearRatio[4]/DegPerStep), int(-1*Ang[5]*GearRatio[5]/DegPerStep)]
+    step = [
+        int(-1*Ang[0]*GearRatio[0]/DegPerStep), 
+        int(1*Ang[1]*GearRatio[1]/DegPerStep), 
+        int(-1*Ang[1]*GearRatio[1]/DegPerStep), 
+        int(1*Ang[2]*GearRatio[2]/1.8), 
+        int(-1*Ang[3]*GearRatio[3]/DegPerStep), 
+        int(-1*Ang[4]*GearRatio[4]/DegPerStep), 
+        int(-1*Ang[5]*GearRatio[5]/DegPerStep)
+    ]
 
     return step
 

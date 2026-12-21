@@ -25,7 +25,7 @@ class Pub2Arduino(Node):
         self.sub_joint_states = self.create_subscription(JointState,'/joint_states', self.joint_states_callback, 10)
         self.sub_joint_states  # prevent unused variable warning
 
-        self.sub_robot = self.create_subscription(Int32,'/micro_ros_arduino_node_publisher', self.robot_callback, 10)
+        self.sub_robot = self.create_subscription(Int32,'/real_robot/status', self.robot_callback, 10)
         self.sub_robot  # prevent unused variable warning
 
 
@@ -83,11 +83,11 @@ class Pub2Arduino(Node):
 def main(args=None):
     rclpy.init(args=args)
 
-    publisher = Pub2Arduino()
+    node = Pub2Arduino()
 
-    rclpy.spin(publisher)
+    rclpy.spin(node)
 
-    publisher.destroy_node()
+    node.destroy_node()
     rclpy.shutdown()
 
 

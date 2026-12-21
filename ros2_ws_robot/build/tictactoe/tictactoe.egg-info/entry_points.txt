@@ -1,3 +1,0 @@
-[console_scripts]
-main = tictactoe.main:main
-

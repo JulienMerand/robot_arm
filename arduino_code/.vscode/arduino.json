@@ -1,0 +1,7 @@
+{
+    "sketch": "main/main.ino",
+    "board": "arduino:sam:arduino_due_x_dbg",
+    "port": "/dev/ttyACM0",
+    "output": ".build/",
+    "programmer": "Atmel SAM-BA"
+}
