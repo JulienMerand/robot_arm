@@ -30,7 +30,8 @@ Next steps:
 ```
 robot_arm/
 ├── arduino_code/
-│   └── robot_firmware/        Arduino Due firmware: setpoint following, step generation, encoders
+│   ├── robot_firmware/        Arduino Due firmware: setpoint following, step generation, encoders
+│   └── host_test/             runs the firmware's code on the PC against simulated hardware
 ├── ros2_ws_robot/           ROS 2 Humble colcon workspace
 │   └── src/
 │       ├── robot_description/   URDF / xacro, meshes
@@ -68,7 +69,14 @@ MoveIt ──FollowJointTrajectory──► robot_arm_controller (JointTrajector
 - if the setpoints stop coming for 200 ms, it decelerates to a stop.
 
 The encoders (AS5600, J1..J5) are reported as the `encoder_position` state
-interface, on `/dynamic_joint_states`. They are not used for control yet.
+interface, on `/dynamic_joint_states`. They do not drive the control loop: a
+stepper moves exactly the steps it is sent, unless it skips. The firmware's
+**missed-step supervisor** watches for that: when a joint's encoder and its step
+count disagree by more than 5 deg of motor shaft (a skip is 7.2 deg, 4 full
+steps) on two reads in a row, it sets the step count to the encoder, and the
+control loop brings the joint back on the trajectory. ROS shows a warning such as
+`[firmware] J4 missed steps: corrected -7.2 deg (1 times)`, at most once per
+second per joint.
 
 The serial protocol is described in
 [`robot_hardware/protocol.hpp`](ros2_ws_robot/src/robot_hardware/include/robot_hardware/protocol.hpp)
@@ -144,6 +152,13 @@ ros2 run robot_hardware fake_firmware.py --link /tmp/ttyROBOT
 ros2 launch prog_robot real_robot.launch.py serial_port:=/tmp/ttyROBOT
 ```
 
+`arduino_code/host_test` compiles the firmware's own code on the PC and runs it
+against simulated motors (which can skip steps) and encoders, to check the
+control loop and the missed-step supervisor:
+```bash
+arduino_code/host_test/run.sh
+```
+
 ## Tuning
 
 In [`arduino_code/robot_firmware/config.h`](arduino_code/robot_firmware/config.h):
@@ -153,3 +168,7 @@ In [`arduino_code/robot_firmware/config.h`](arduino_code/robot_firmware/config.h
   (velocity scaling) or raise the limit if the motor can do it.
 - `KP_POS`: how hard the motors correct a position error.
 - `STEPS_PER_DEG`: gear ratios, microstepping and directions.
+- `MISSED_STEP_MOTOR_DEG`, `MISSED_STEP_READS`: when the missed-step supervisor
+  corrects a joint (0 disables it for that joint). A joint that keeps being
+  corrected while holding still (J4 under its payload) needs more holding torque:
+  raise its driver current, or slow the moves down.

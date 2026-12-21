@@ -101,3 +101,9 @@ void stepgenSetPosition(uint8_t i, int32_t steps) {
   motors[i].position = steps;
   interrupts();
 }
+
+void stepgenAddPosition(uint8_t i, int32_t steps) {
+  noInterrupts();  // the interrupt may step this motor between the read and the write
+  motors[i].position += steps;
+  interrupts();
+}

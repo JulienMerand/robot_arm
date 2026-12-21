@@ -1,0 +1,214 @@
+// Host test of robot_firmware: the firmware's own code (robot_firmware.ino,
+// encoders.cpp, config.h) runs on the PC against simulated hardware: motors that
+// can skip steps, AS5600 encoders behind the mux (with a 2 ms lag), the step
+// generator, and a PC sending setpoints every 10 ms. Run ./run.sh.
+// The firmware's globals are not reset between scenarios (a real boot does).
+#include <Arduino.h>
+#include <Wire.h>
+#include <functional>
+#include <string>
+#include "config.h"
+#include "protocol.h"
+#include "stepgen.h"
+void setup();
+void loop();
+
+HostSerial Serial;
+HostTwi hostTwi;
+HostWire Wire;
+
+namespace sim {
+uint64_t t = 0;                      // us
+double rate[NUM_MOTORS], frac[NUM_MOTORS];
+int32_t counter[NUM_MOTORS];         // the firmware's step count
+int64_t emitted[NUM_MOTORS];         // steps really sent to the driver
+double slip[NUM_JOINTS];             // joint deg lost by skipping
+int dead = -1;                       // encoder that does not answer
+uint8_t muxMask = 0;
+std::deque<std::pair<uint64_t, std::array<double, NUM_JOINTS>>> history;
+
+double actual(int j) { int m = JOINT_MOTOR[j]; return emitted[m] / STEPS_PER_DEG[m] + slip[j]; }
+std::array<double, NUM_JOINTS> actualAll() { std::array<double, NUM_JOINTS> a; for (int j = 0; j < NUM_JOINTS; j++) a[j] = actual(j); return a; }
+
+void advance(uint64_t us) {
+  for (uint64_t k = 0; k < us; k += 40) {
+    for (int m = 0; m < NUM_MOTORS; m++) {
+      frac[m] += rate[m] * 40e-6;
+      while (frac[m] >= 1) { frac[m] -= 1; emitted[m]++; counter[m]++; }
+      while (frac[m] <= -1) { frac[m] += 1; emitted[m]--; counter[m]--; }
+    }
+    t += 40;
+    if (history.empty() || t - history.back().first >= 200) history.push_back({t, actualAll()});
+    while (history.size() > 100) history.pop_front();
+  }
+}
+// What the AS5600 outputs now: the angle 2 ms ago (its filter)
+double sensed(int j) {
+  for (auto it = history.rbegin(); it != history.rend(); ++it)
+    if (t - it->first >= 2000) return it->second[j];
+  return actual(j);
+}
+}  // namespace sim
+
+unsigned long micros() { return (unsigned long)sim::t; }
+unsigned long millis() { return (unsigned long)(sim::t / 1000); }
+void delay(unsigned long ms) { sim::advance(ms * 1000); }
+void delayMicroseconds(unsigned int us) { sim::advance(us); }
+
+void stepgenBegin() {}
+void stepgenSetRate(uint8_t m, float r) {
+  const float maxRate = STEP_ISR_HZ / 3.0f;
+  sim::rate[m] = fmaxf(-maxRate, fminf(maxRate, r));
+}
+int32_t stepgenPosition(uint8_t m) { return sim::counter[m]; }
+void stepgenSetPosition(uint8_t m, int32_t s) { sim::counter[m] = s; }
+void stepgenAddPosition(uint8_t m, int32_t s) { sim::counter[m] += s; }
+
+uint8_t HostWire::endTransmission() {
+  sim::advance(300);  // ~3 bytes at 50 kHz
+  if (addr == TCA9548A_ADDRESS) { sim::muxMask = txBuf.empty() ? 0 : txBuf[0]; return 0; }
+  if (addr != AS5600_ADDRESS) return 2;
+  for (int i = 0; i < NUM_ENCODERS; i++)
+    if (sim::muxMask == (1 << ENCODER_CHANNEL[i])) return i == sim::dead ? 2 : 0;
+  return 2;
+}
+uint8_t HostWire::requestFrom(uint8_t a, uint8_t n) {
+  sim::advance(500);
+  int enc = -1;
+  for (int i = 0; i < NUM_ENCODERS; i++) if (sim::muxMask == (1 << ENCODER_CHANNEL[i])) enc = i;
+  if (a != AS5600_ADDRESS || enc < 0 || enc == sim::dead) return 0;
+  // firmware: raw = DIRECTION * angle and joint = travel / GEAR (+ zero offset)
+  double angle = fmod(ENCODER_DIRECTION[enc] * sim::sensed(enc) * ENCODER_GEAR[enc], 360.0);
+  if (angle < 0) angle += 360;
+  uint16_t v = (uint16_t)lround(angle / 360.0 * 4096) & 0x0FFF;
+  rxBuf = {(uint8_t)(v >> 8), (uint8_t)(v & 0xFF)};
+  return n;
+}
+
+uint8_t crc8(const uint8_t* p, size_t n) {
+  uint8_t c = 0;
+  for (size_t i = 0; i < n; i++) { c ^= p[i]; for (int b = 0; b < 8; b++) c = c & 0x80 ? (c << 1) ^ 7 : c << 1; }
+  return c;
+}
+void sendSetpoint(const double* posDeg, const double* velDeg) {
+  float v[13];
+  for (int j = 0; j < 6; j++) { v[j] = radians(posDeg[j]); v[6 + j] = radians(velDeg[j]); }
+  v[12] = NAN;
+  uint8_t f[4 + 52 + 1] = {0xAA, 0x55, 0x01, 52};
+  memcpy(f + 4, v, 52);
+  f[56] = crc8(f + 2, 54);
+  Serial.rx.insert(Serial.rx.end(), f, f + 57);
+}
+std::vector<std::string> logs;
+void collectLogs() {
+  auto& tx = Serial.tx;
+  size_t i = 0;
+  while (i + 4 < tx.size()) {
+    if (tx[i] == 0xAA && tx[i + 1] == 0x55) {
+      uint8_t type = tx[i + 2], len = tx[i + 3];
+      if (i + 5 + len > tx.size()) break;
+      if (type == 0x83) {
+        char buf[80]; snprintf(buf, sizeof buf, "[%6.3f s] %.*s", sim::t / 1e6, len - 1, (const char*)&tx[i + 5]);
+        logs.push_back(buf);
+      }
+      i += 5 + len;
+    } else i++;
+  }
+  tx.erase(tx.begin(), tx.begin() + i);
+}
+
+struct Slip { double t; int joint; double motorDeg; };
+struct Result { std::vector<std::string> logs; double maxTrackErr[6]; double finalErr[6]; };
+
+// Run the firmware for `seconds`. setpoint(t, pos, vel) in joint deg; slips are
+// skips of the motors (motor-shaft degrees) at given times.
+Result run(double seconds, std::function<void(double, double*, double*)> setpoint,
+           std::vector<Slip> slips, int deadEncoder = -1, double trackFrom = 0.5) {
+  sim::t = 0; sim::history.clear(); sim::dead = deadEncoder;
+  for (int m = 0; m < NUM_MOTORS; m++) { sim::rate[m] = sim::frac[m] = 0; sim::counter[m] = 0; sim::emitted[m] = 0; }
+  for (int j = 0; j < NUM_JOINTS; j++) sim::slip[j] = 0;
+  Serial.rx.clear(); Serial.tx.clear(); logs.clear();
+  Result r{};
+  setup();
+  uint64_t nextSp = 0;
+  while (sim::t < seconds * 1e6) {
+    double now = sim::t / 1e6;
+    if (sim::t >= nextSp) {
+      double p[6] = {0}, v[6] = {0};
+      setpoint(now, p, v);
+      sendSetpoint(p, v);
+      nextSp += 10000;
+      if (now > trackFrom)
+        for (int j = 0; j < 6; j++) r.maxTrackErr[j] = fmax(r.maxTrackErr[j], fabs(sim::actual(j) - p[j]));
+    }
+    for (auto& s : slips) if (s.t >= 0 && now >= s.t) {
+      // one skip: the rotor falls back by motorDeg of shaft, the step count does not know
+      sim::slip[s.joint] += s.motorDeg / (s.joint < NUM_ENCODERS ? ENCODER_GEAR[s.joint] : 1.0);
+      s.t = -1;
+    }
+    loop();
+    sim::advance(40);
+    collectLogs();
+  }
+  double p[6] = {0}, v[6] = {0};
+  setpoint(sim::t / 1e6, p, v);
+  for (int j = 0; j < 6; j++) r.finalErr[j] = sim::actual(j) - p[j];
+  r.logs = logs;
+  return r;
+}
+
+int failures = 0;
+void check(bool ok, const char* what) { printf("  %s %s\n", ok ? "PASS" : "FAIL", what); if (!ok) failures++; }
+void show(const Result& r) {
+  for (auto& l : r.logs) printf("    log %s\n", l.c_str());
+  printf("    final error (deg):"); for (int j = 0; j < 6; j++) printf(" J%d %+.3f", j + 1, r.finalErr[j]); printf("\n");
+}
+int count(const Result& r, const char* text) { int n = 0; for (auto& l : r.logs) if (l.find(text) != std::string::npos) n++; return n; }
+
+int main() {
+  auto hold = [](double, double* p, double* v) {};
+  // Fast moves, near the speed limits: J1 75 deg/s, J3 100 deg/s, J4 120 deg/s, J5 60 deg/s; stop at 5 s
+  auto fast = [](double t, double* p, double* v) {
+    double w = 2.5, s = t < 5.0 ? t : 5.0;
+    double amp[6] = {30, 10, 40, 48, 24, 20};
+    for (int j = 0; j < 6; j++) { p[j] = amp[j] * sin(w * s); v[j] = t < 5.0 ? amp[j] * w * cos(w * s) : 0; }
+  };
+
+  printf("A. Holding still, J4 skips twice (payload): 2 x 4 full steps = 2 x 7.2 deg\n");
+  Result a = run(3.0, hold, {{1.0, 3, -7.2}, {1.1, 3, -7.2}});
+  show(a);
+  check(count(a, "J4 missed steps") >= 1, "J4 correction reported");
+  check(count(a, "missed steps") == count(a, "J4 missed steps"), "no other joint corrected");
+  check(fabs(a.finalErr[3]) < 0.3, "J4 back at its setpoint");
+
+  printf("B. Fast moves without any skip\n");
+  Result b = run(6.0, fast, {});
+  show(b);
+  check(count(b, "missed steps") == 0, "no false correction");
+  printf("    max tracking error (deg):"); for (int j = 0; j < 6; j++) printf(" %.2f", b.maxTrackErr[j]); printf("\n");
+
+  printf("C. Fast moves, J3 skips at full speed, J1 and J2 skip later; stop at 5 s\n");
+  Result c = run(7.0, fast, {{1.26, 2, 7.2}, {3.0, 0, -7.2}, {3.5, 1, 14.4}});
+  show(c);
+  check(count(c, "J3 missed steps") >= 1 && count(c, "J1 missed steps") >= 1 && count(c, "J2 missed steps") >= 1,
+        "J1, J2 and J3 corrections reported");
+  bool back = true; for (int j = 0; j < 5; j++) back = back && fabs(c.finalErr[j]) < 0.1;
+  check(back, "every joint with an encoder back at its setpoint");
+
+  printf("D. J5 encoder not answering, J5 skips\n");
+  Result d = run(3.0, hold, {{1.0, 4, 7.2}}, 4);
+  show(d);
+  check(count(d, "Encoder J5 not responding") == 1, "dead encoder reported once");
+  check(count(d, "missed steps") == 0, "no correction without the encoder");
+
+  printf("E. Holding still, J4 keeps slipping under its payload: a skip every 0.25 s for 2 s\n");
+  std::vector<Slip> drift;
+  for (double t = 1.0; t < 3.0; t += 0.25) drift.push_back({t, 3, -7.2});
+  Result e = run(5.0, hold, drift);
+  show(e);
+  check(count(e, "J4 missed steps") >= 2 && count(e, "J4 missed steps") <= 3, "warnings grouped, at most one per second");
+  check(fabs(e.finalErr[3]) < 0.3, "J4 back at its setpoint after the drift");
+
+  printf("%s\n", failures ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
+  return failures != 0;
+}

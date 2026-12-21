@@ -35,3 +35,7 @@ bool encoderValid(uint8_t i);       // has a zero and its last read was good
 void encodersSetJoint(const float* jointDeg);
 // The step counts were changed to these joint angles (encoders unchanged).
 void encodersRebase(const float* stepJointDeg);
+
+// Missed-step supervisor
+uint8_t encodersLastRead();                // index of the encoder read by the last encodersUpdate
+void encodersShiftSteps(uint8_t i, float deg);  // the step count of joint i was shifted by deg

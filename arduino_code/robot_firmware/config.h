@@ -69,3 +69,17 @@ const float MAX_STEP_ACCEL[NUM_MOTORS] = {20000, 20000, 20000, 6000, 20000, 2000
 const uint8_t ENCODER_CHANNEL[NUM_ENCODERS]  = {1, 2, 6, 3, 4};
 const float ENCODER_DIRECTION[NUM_ENCODERS]  = {-1, 1, 1, 1, -1};
 const float ENCODER_GEAR[NUM_ENCODERS]       = {10.25f, 5.45f, 22.0f, 1.0f, 4.4f};
+
+// ---------- Missed-step supervisor ----------
+// The motors follow the setpoints in open loop: a motor that skips (too much load,
+// speed or a collision) loses its position without the step count knowing it.
+// A stepper skips 4 full steps (7.2 deg of motor shaft) at a time, and lags by at
+// most 1 full step (1.8 deg) under load without skipping. When an encoder and the
+// step count disagree by more than MISSED_STEP_MOTOR_DEG of motor shaft on
+// MISSED_STEP_READS reads in a row (one read of each encoder every 40 ms), the
+// step count of the joint is set to the encoder: the motor then goes back on the
+// trajectory, and a warning is sent (at most one per MISSED_STEP_REPORT_MS per joint).
+// 0 disables the supervisor for a joint.
+const float MISSED_STEP_MOTOR_DEG[NUM_ENCODERS] = {5, 5, 5, 5, 5};
+#define MISSED_STEP_READS     2
+#define MISSED_STEP_REPORT_MS 1000UL

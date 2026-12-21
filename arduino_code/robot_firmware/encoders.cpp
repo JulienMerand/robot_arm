@@ -116,8 +116,11 @@ void encodersBegin() {
   }
 }
 
+static uint8_t lastRead = 0;
+
 bool encodersUpdate(const float* stepJointDeg, bool usePrior) {
   uint8_t i = next;
+  lastRead = i;
   next = (next + 1) % NUM_ENCODERS;
 
   float raw;
@@ -163,4 +166,13 @@ void encodersSetJoint(const float* jointDeg) {
 
 void encodersRebase(const float* stepJointDeg) {
   for (uint8_t i = 0; i < NUM_ENCODERS; i++) stepAtLast[i] = stepJointDeg[i];
+}
+
+uint8_t encodersLastRead() {
+  return lastRead;
+}
+
+// Keep the rotation predicted from the steps for the next read right
+void encodersShiftSteps(uint8_t i, float deg) {
+  stepAtLast[i] += deg;
 }

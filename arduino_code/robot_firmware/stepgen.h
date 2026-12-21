@@ -9,3 +9,4 @@ void stepgenBegin();                                 // pins + timer interrupt
 void stepgenSetRate(uint8_t motor, float stepsPerSec);  // signed: > 0 = positive steps
 int32_t stepgenPosition(uint8_t motor);              // step count
 void stepgenSetPosition(uint8_t motor, int32_t steps);
+void stepgenAddPosition(uint8_t motor, int32_t steps);  // shift the step count
