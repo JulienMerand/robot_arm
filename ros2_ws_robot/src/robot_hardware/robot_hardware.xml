@@ -1,0 +1,10 @@
+<library path="robot_hardware">
+  <class name="robot_hardware/RobotArmSystem"
+         type="robot_hardware::RobotArmSystem"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>
+      Robot arm on an Arduino Due (arduino_code/robot_firmware), over a serial link:
+      streams position + velocity setpoints, reads the step-count positions and the encoders.
+    </description>
+  </class>
+</library>

@@ -1,0 +1,86 @@
+"""MoveIt + RViz + ros2_control for the robot arm, simulated or real.
+
+    ros2 launch prog_robot robot.launch.py                              # simulation
+    ros2 launch prog_robot robot.launch.py use_mock_hardware:=false     # real robot
+
+Prefer simu.launch.py and real_robot.launch.py, which set use_mock_hardware.
+
+With the real robot, ros2_control loads robot_hardware/RobotArmSystem, which
+streams the trajectory controller's setpoints to the Arduino at 100 Hz. The
+robot must be in its home pose (every joint at 0) when this starts.
+"""
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from moveit_configs_utils import MoveItConfigsBuilder
+from moveit_configs_utils.launches import (
+    generate_move_group_launch,
+    generate_moveit_rviz_launch,
+    generate_rsp_launch,
+    generate_static_virtual_joint_tfs_launch,
+)
+
+
+def launch_setup(context):
+    use_mock_hardware = LaunchConfiguration("use_mock_hardware").perform(context)
+    real = use_mock_hardware.lower() == "false"
+
+    moveit_config = (
+        MoveItConfigsBuilder("Robot", package_name="robot_moveit_config")
+        .robot_description(
+            file_path="config/Robot.urdf.xacro",
+            mappings={
+                "use_mock_hardware": use_mock_hardware,
+                "serial_port": LaunchConfiguration("serial_port").perform(context),
+                "baud_rate": LaunchConfiguration("baud_rate").perform(context),
+            },
+        )
+        .to_moveit_configs()
+    )
+    controllers_file = str(moveit_config.package_path / "config/ros2_controllers.yaml")
+
+    entities = [
+        generate_static_virtual_joint_tfs_launch(moveit_config),
+        generate_rsp_launch(moveit_config),
+        generate_move_group_launch(moveit_config),
+        Node(
+            package="controller_manager",
+            executable="ros2_control_node",
+            parameters=[moveit_config.robot_description, controllers_file],
+            output="screen",
+        ),
+    ]
+
+    if LaunchConfiguration("use_rviz").perform(context).lower() == "true":
+        entities.append(generate_moveit_rviz_launch(moveit_config))
+
+    controllers = ["joint_state_broadcaster", "robot_arm_controller", "hand_controller"]
+    if real:
+        controllers.append("motors_controller")
+    for controller in controllers:
+        entities.append(
+            Node(
+                package="controller_manager",
+                executable="spawner",
+                arguments=[controller, "--controller-manager", "/controller_manager"],
+                output="screen",
+            )
+        )
+    return entities
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            "use_mock_hardware", default_value="true",
+            description="true: simulated joints, false: the real robot over the serial port"),
+        DeclareLaunchArgument(
+            "serial_port", default_value="/dev/ttyACM0",
+            description="Arduino Due programming port (real robot only)"),
+        DeclareLaunchArgument(
+            "baud_rate", default_value="230400",
+            description="Must match LINK_BAUD in arduino_code/robot_firmware/config.h"),
+        DeclareLaunchArgument("use_rviz", default_value="true"),
+        OpaqueFunction(function=launch_setup),
+    ])

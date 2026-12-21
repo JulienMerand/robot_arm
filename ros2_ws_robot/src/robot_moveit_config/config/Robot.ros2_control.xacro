@@ -1,55 +1,49 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
-    <xacro:macro name="Robot_ros2_control" params="name initial_positions_file">
+    <!-- Arm joint J1..J6: position + velocity commands (the velocity is the
+         trajectory's, used by the firmware as feed-forward). With the real
+         robot, J1..J5 also report their encoder (encoder_position). -->
+    <xacro:macro name="arm_joint" params="name initial_position encoder">
+        <joint name="${name}">
+            <command_interface name="position"/>
+            <command_interface name="velocity"/>
+            <state_interface name="position">
+                <param name="initial_value">${initial_position}</param>
+            </state_interface>
+            <state_interface name="velocity"/>
+            <xacro:if value="${encoder}">
+                <state_interface name="encoder_position"/>
+            </xacro:if>
+        </joint>
+    </xacro:macro>
+
+    <xacro:macro name="Robot_ros2_control" params="name initial_positions_file use_mock_hardware serial_port baud_rate">
         <xacro:property name="initial_positions" value="${xacro.load_yaml(initial_positions_file)['initial_positions']}"/>
+        <!-- use_mock_hardware comes as the string "true" or "false" -->
+        <xacro:property name="real" value="${str(use_mock_hardware).lower() == 'false'}"/>
 
         <ros2_control name="${name}" type="system">
             <hardware>
-                <!-- By default, set up controllers for simulation. This won't work on real hardware -->
-                <plugin>mock_components/GenericSystem</plugin>
+                <xacro:if value="${use_mock_hardware}">
+                    <plugin>mock_components/GenericSystem</plugin>
+                </xacro:if>
+                <xacro:unless value="${use_mock_hardware}">
+                    <!-- Arduino Due running arduino_code/robot_firmware -->
+                    <plugin>robot_hardware/RobotArmSystem</plugin>
+                    <param name="port">${serial_port}</param>
+                    <param name="baud_rate">${baud_rate}</param>
+                    <!-- At start the robot is in its home pose: every joint at 0 -->
+                    <param name="zero_on_start">true</param>
+                </xacro:unless>
             </hardware>
-            <joint name="Joint1">
-                <command_interface name="position"/>
-                <state_interface name="position">
-                  <param name="initial_value">${initial_positions['Joint1']}</param>
-                </state_interface>
-                <state_interface name="velocity"/>
-            </joint>
-            <joint name="Joint2">
-                <command_interface name="position"/>
-                <state_interface name="position">
-                  <param name="initial_value">${initial_positions['Joint2']}</param>
-                </state_interface>
-                <state_interface name="velocity"/>
-            </joint>
-            <joint name="Joint3">
-                <command_interface name="position"/>
-                <state_interface name="position">
-                  <param name="initial_value">${initial_positions['Joint3']}</param>
-                </state_interface>
-                <state_interface name="velocity"/>
-            </joint>
-            <joint name="Joint4">
-                <command_interface name="position"/>
-                <state_interface name="position">
-                  <param name="initial_value">${initial_positions['Joint4']}</param>
-                </state_interface>
-                <state_interface name="velocity"/>
-            </joint>
-            <joint name="Joint5">
-                <command_interface name="position"/>
-                <state_interface name="position">
-                  <param name="initial_value">${initial_positions['Joint5']}</param>
-                </state_interface>
-                <state_interface name="velocity"/>
-            </joint>
-            <joint name="Joint6">
-                <command_interface name="position"/>
-                <state_interface name="position">
-                  <param name="initial_value">${initial_positions['Joint6']}</param>
-                </state_interface>
-                <state_interface name="velocity"/>
-            </joint>
+
+            <!-- Keep this order: J1..J6 (firmware order), then the gripper -->
+            <xacro:arm_joint name="Joint1" initial_position="${initial_positions['Joint1']}" encoder="${real}"/>
+            <xacro:arm_joint name="Joint2" initial_position="${initial_positions['Joint2']}" encoder="${real}"/>
+            <xacro:arm_joint name="Joint3" initial_position="${initial_positions['Joint3']}" encoder="${real}"/>
+            <xacro:arm_joint name="Joint4" initial_position="${initial_positions['Joint4']}" encoder="${real}"/>
+            <xacro:arm_joint name="Joint5" initial_position="${initial_positions['Joint5']}" encoder="${real}"/>
+            <xacro:arm_joint name="Joint6" initial_position="${initial_positions['Joint6']}" encoder="false"/>
             <joint name="Servo Joint">
                 <command_interface name="position"/>
                 <state_interface name="position">
@@ -58,6 +52,13 @@
                 <state_interface name="velocity"/>
             </joint>
 
+            <xacro:unless value="${use_mock_hardware}">
+                <!-- 1 = motors powered, 0 = released (see motors_controller) -->
+                <gpio name="motors">
+                    <command_interface name="enable"/>
+                    <state_interface name="enable"/>
+                </gpio>
+            </xacro:unless>
         </ros2_control>
     </xacro:macro>
 </robot>

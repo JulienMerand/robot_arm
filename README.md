@@ -1,16 +1,4 @@
-# 6 DoF Robot Arm - micro-ROS version (archive)
-
-> **This branch is an archive.** It keeps the version of the project where the
-> Arduino Due runs micro-ROS and receives whole MoveIt trajectories as topics.
-> It is no longer developed: the `main` branch replaces it with a ros2_control
-> hardware interface that streams setpoints to the Arduino at 100 Hz.
->
-> Why it was replaced: the Arduino played each trajectory point with
-> `runSpeedToPosition()`, which stops every motor at each point, then spent
-> ~40 ms reading the encoders and publishing before the next one. A 2.9 s
-> MoveIt trajectory took 5 s on the robot and moved in visible steps.
-
-## 6 DoF Robot Arm - ROS2 Humble package
+# 6 DoF Robot Arm - ROS2 Humble
 
 As a personnal project, I 3D printed and assembled a 6 DoF robot arm.
 The base model is from [BCN3D](https://github.com/BCN3D/BCN3D-Moveo), to which I added the 6th joint.
@@ -20,80 +8,135 @@ The base model is from [BCN3D](https://github.com/BCN3D/BCN3D-Moveo), to which I
     <img src="/docs/images/Robot.jpg" alt="Image 2" height="350">
 </div>
 
-Functionalities:
-- Forward and Inverse Kinematics
-- ROS2 (Humble) integration using MoveIt!
-- Pick and Place using basic computer vision
-- TicTacToe game: The robot plays autonomously against a human.
-- Magnetic encoders (AS5600) on each stepper motor, read through an I2C multiplexer.
+The arm is driven by MoveIt 2 through **ros2_control**: the trajectory controller
+streams position and velocity setpoints at 100 Hz to an Arduino Due, which drives
+the stepper motors. RViz and the real robot follow the same setpoints, so the
+robot moves smoothly and in step with the simulation.
+
+Current step:
+- ros2_control hardware interface and new firmware (this branch).
+
+Next steps:
+- TicTacToe game and mobile app, on top of the new controller
+- Closed loop control with the magnetic encoders
+- Embedded AI: Imitation Learning (VLAs), Reinforcement Learning
+
+> The previous version, where the Arduino ran micro-ROS and received whole
+> trajectories as topics (plus the TicTacToe game, the vision and the Flutter app),
+> is kept on the [`micro_ros`](https://github.com/JulienMerand/robot_arm/tree/micro_ros) branch.
 
 ## Repository structure
 
 ```
 robot_arm/
-├── arduino_code/            Arduino Due firmware (one folder per sketch)
-│   ├── main/                  full firmware: encoders + PID + micro-ROS
-│   ├── pid_controller/        closed-loop PID tests
-│   ├── test_encoders/         magnetic encoder tests
-│   ├── i2c_diagnostic/        I2C bus / multiplexer diagnostic
-│   ├── prog_micro_ros/        first micro-ROS communication tests
-│   └── arduino_trajectory_following/
+├── arduino_code/
+│   └── robot_firmware/        Arduino Due firmware: setpoint following, step generation, encoders
 ├── ros2_ws_robot/           ROS 2 Humble colcon workspace
 │   └── src/
 │       ├── robot_description/   URDF / xacro, meshes
-│       ├── robot_moveit_config/ MoveIt 2 configuration (mock hardware)
-│       ├── prog_robot/          Python nodes (kinematics, control, trajectory bridge)
-│       ├── prog_robot_cpp/      C++ MoveIt nodes
-│       └── tictactoe/           TicTacToe game + vision
-├── flutter_app/             Mobile remote-control app (via rosbridge)
+│       ├── robot_moveit_config/ MoveIt 2 configuration, ros2_control tags and controllers
+│       ├── robot_hardware/      ros2_control hardware interface (serial link to the Arduino)
+│       └── prog_robot/          launch files (simulation / real robot) and tools
 ├── docs/                    Images and TF tree exports
 └── robot_arm.code-workspace VS Code multi-root workspace (open this file)
 ```
 
-## How this version works
+## How it works
 
-1. MoveIt plans and executes on the mock hardware (RViz shows the motion).
-2. `send_planned_traj` reads the plan on `/display_planned_path` and, when the
-   execution starts, publishes the joint angles (degrees) on `/real_robot/traj`.
-3. The Arduino (`arduino_code/main`) receives the trajectory through micro-ROS,
-   plays it point by point, and publishes `/real_robot/status`,
-   `/real_robot/measured/joints`, `/real_robot/encoder_states` and
-   `/real_robot/debug/pid`.
+```
+MoveIt ──FollowJointTrajectory──► robot_arm_controller (JointTrajectoryController, 100 Hz)
+                                        │ position + velocity of each joint, every 10 ms
+                                        ▼
+              simulation: mock_components/GenericSystem   (simu.launch.py)
+              real robot: robot_hardware/RobotArmSystem   (real_robot.launch.py)
+                                        │ serial, 230400 baud, binary frames
+                                        ▼
+                       Arduino Due: arduino_code/robot_firmware
+```
 
-## Usefull commands
+**robot_hardware** (`RobotArmSystem`) is a ros2_control plugin. Every control cycle:
+- `read()` takes the joint positions and velocities sent by the firmware (from its
+  step counts) and the encoder measures;
+- `write()` sends the controller's position and velocity commands.
+
+**robot_firmware** follows the latest setpoint:
+- motor speed = setpoint velocity + `KP_POS` × position error, updated at 500 Hz,
+  with speed and acceleration limits (`config.h`);
+- the step pulses are made in a timer interrupt, so they never stop while the
+  firmware talks to the PC or reads the encoders;
+- it sends the joint positions every 10 ms and the encoders every 40 ms;
+- if the setpoints stop coming for 200 ms, it decelerates to a stop.
+
+The encoders (AS5600, J1..J5) are reported as the `encoder_position` state
+interface, on `/dynamic_joint_states`. They are not used for control yet.
+
+The serial protocol is described in
+[`robot_hardware/protocol.hpp`](ros2_ws_robot/src/robot_hardware/include/robot_hardware/protocol.hpp)
+and its copy [`robot_firmware/protocol.h`](arduino_code/robot_firmware/protocol.h): keep them in sync.
+
+## Build
+
+```bash
+cd ros2_ws_robot
+colcon build
+source install/setup.bash
+```
+
+After switching from the `micro_ros` branch, delete the old build first
+(`rm -rf build install log`): colcon does not remove the packages that no longer exist.
+
+Flash the firmware: open `arduino_code/robot_firmware/robot_firmware.ino`, board
+"Arduino Due (Programming Port)", libraries Servo and Wire. No other library is needed.
+
+## Run
 
 Simulation:
 ```bash
 ros2 launch prog_robot simu.launch.py
 ```
 
-Sending MoveIt! trajectories to the robot:
+Real robot (put it in its home pose first: every joint at 0):
 ```bash
-ros2 run prog_robot send_planned_traj
+ros2 launch prog_robot real_robot.launch.py serial_port:=/dev/ttyACM0
 ```
 
-micro-ROS agent on the serial port:
+Then plan and execute in RViz as usual. Opening the Due's programming port resets
+the board, so the robot takes its zero at every launch.
+
+Release the motors to move the arm by hand, then power them again (the firmware
+takes the joint positions back from the encoders):
 ```bash
-MicroXRCEAgent serial --dev /dev/ttyACM0 -b 115200
+ros2 run prog_robot motors release
+```
+```bash
+ros2 run prog_robot motors hold
 ```
 
-Enable / release the motors:
+Check the hardware and the encoders:
 ```bash
-ros2 topic pub --once /real_robot/enable_motors std_msgs/msg/Bool "{data: true}"
+ros2 control list_hardware_interfaces
+```
+```bash
+ros2 topic echo /dynamic_joint_states
 ```
 
-Reset the encoder measures to 0.0:
+## Test without the robot
+
+`fake_firmware.py` speaks the firmware's protocol on a pseudo-terminal and
+follows the setpoints like the firmware does:
 ```bash
-ros2 topic pub --once /real_robot/reset std_msgs/msg/Empty "{}"
+ros2 run robot_hardware fake_firmware.py --link /tmp/ttyROBOT
+```
+```bash
+ros2 launch prog_robot real_robot.launch.py serial_port:=/tmp/ttyROBOT
 ```
 
-rosbridge server (for the Flutter app):
-```bash
-ros2 launch rosbridge_server rosbridge_websocket_launch.xml
-```
+## Tuning
 
-Flutter on the phone (connect over USB first if it fails, then unplug):
-```bash
-adb tcpip 5555
-adb connect 192.168.1.44
-```
+In [`arduino_code/robot_firmware/config.h`](arduino_code/robot_firmware/config.h):
+- `MAX_STEP_RATE`, `MAX_STEP_ACCEL`: safety limits per motor. If a trajectory asks
+  for more, the robot falls behind and `robot_hardware` warns
+  "A motor reached its speed limit". Slow the trajectory down in MoveIt
+  (velocity scaling) or raise the limit if the motor can do it.
+- `KP_POS`: how hard the motors correct a position error.
+- `STEPS_PER_DEG`: gear ratios, microstepping and directions.

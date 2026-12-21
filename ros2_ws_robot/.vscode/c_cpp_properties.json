@@ -74,7 +74,7 @@
         "/home/julien/Documents/ros/ws_moveit2/install/rosparam_shortcuts/include/**",
         "/home/julien/Documents/ros/ws_moveit2/install/moveit_task_constructor_msgs/include/**",
         "/opt/ros/humble/include/**",
-        "/home/julien/Documents/ros/robot_arm/ros2_ws_robot/src/prog_robot_cpp/include/**",
+        "/home/julien/Documents/ros/robot_arm/ros2_ws_robot/src/robot_hardware/include/**",
         "/home/julien/Documents/ros/robot_arm/ros2_ws_robot/src/robot_description/include/**",
         "/usr/include/**"
       ],

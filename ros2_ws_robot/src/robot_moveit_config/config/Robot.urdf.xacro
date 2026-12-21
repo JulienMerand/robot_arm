@@ -1,6 +1,10 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="Robot">
     <xacro:arg name="initial_positions_file" default="initial_positions.yaml" />
+    <!-- true: simulated joints (mock_components), false: the real robot (robot_hardware) -->
+    <xacro:arg name="use_mock_hardware" default="true" />
+    <xacro:arg name="serial_port" default="/dev/ttyACM0" />
+    <xacro:arg name="baud_rate" default="230400" />
 
     <!-- Import Robot urdf file -->
     <xacro:include filename="$(find robot_description)/urdf/Robot.xacro" />
@@ -8,7 +12,11 @@
     <!-- Import control_xacro -->
     <xacro:include filename="Robot.ros2_control.xacro" />
 
-
-    <xacro:Robot_ros2_control name="FakeSystem" initial_positions_file="$(arg initial_positions_file)"/>
+    <xacro:Robot_ros2_control
+        name="RobotArmSystem"
+        initial_positions_file="$(arg initial_positions_file)"
+        use_mock_hardware="$(arg use_mock_hardware)"
+        serial_port="$(arg serial_port)"
+        baud_rate="$(arg baud_rate)"/>
 
 </robot>

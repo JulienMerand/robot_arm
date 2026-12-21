@@ -1,22 +1,25 @@
 # This config file is used by ros2_control
 controller_manager:
   ros__parameters:
-    update_rate: 100  # Hz
+    update_rate: 100  # Hz: robot_hardware sends a setpoint to the Arduino every cycle
 
     hand_controller:
       type: position_controllers/GripperActionController
 
-
     robot_arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
-
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
 
+    # Real robot only: powers / releases the motors (GPIO motors/enable)
+    motors_controller:
+      type: forward_command_controller/ForwardCommandController
+
 hand_controller:
   ros__parameters:
     joint: Servo Joint
+
 robot_arm_controller:
   ros__parameters:
     joints:
@@ -26,8 +29,17 @@ robot_arm_controller:
       - Joint4
       - Joint5
       - Joint6
+    # The velocity command is the trajectory's velocity at each instant: the
+    # firmware uses it as feed-forward, so the motors never stop between points
     command_interfaces:
       - position
+      - velocity
     state_interfaces:
       - position
       - velocity
+
+motors_controller:
+  ros__parameters:
+    joints:
+      - motors
+    interface_name: enable

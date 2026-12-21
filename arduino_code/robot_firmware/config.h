@@ -1,0 +1,69 @@
+// Robot configuration: pins, gear ratios, limits and timings.
+#pragma once
+#include <Arduino.h>
+
+// ---------- Serial link to the PC (robot_hardware) ----------
+// Serial = Programming port (/dev/ttyACM0). At 230400 baud the Due's UART divider
+// is 0.9 % off; 460800 would be 3.5 % off, too much for reliable frames.
+// Keep LINK_BAUD equal to the "baud_rate" parameter of robot_hardware.
+#define LINK Serial
+#define LINK_BAUD 230400
+
+// ---------- Timing ----------
+#define STEP_ISR_HZ         25000UL   // step generator tick (40 us)
+#define CONTROL_PERIOD_US   2000UL    // speed update, 500 Hz
+#define STATE_PERIOD_US     10000UL   // MSG_STATE, 100 Hz
+#define ENCODER_PERIOD_US   8000UL    // one encoder per call: the 5 are read every 40 ms
+#define WATCHDOG_US         200000UL  // no setpoint for this long: decelerate to a stop
+#define MAX_EXTRAPOLATION_S 0.05f     // follow a setpoint's velocity for at most 50 ms
+
+// ---------- Tracking ----------
+// Speed = setpoint velocity + KP_POS * position error.
+// 20 /s: an error of 1 step adds 20 steps/s, an error is halved in ~35 ms.
+#define KP_POS 20.0f
+
+// ---------- Motors ----------
+#define NUM_JOINTS 6
+#define NUM_MOTORS 7            // J2 is driven by two motors (2A and 2B)
+#define MOTOR_ON_LEVEL LOW      // ENA level that powers the drivers (holding torque)
+
+// Motor order: J1, J2A, J2B, J3, J4, J5, J6
+const uint8_t STEP_PIN[NUM_MOTORS] = {40, 51, 46, 36, 32, 29, 24};
+const uint8_t DIR_PIN[NUM_MOTORS]  = {39, 50, 45, 35, 31, 28, 23};
+const uint8_t ENA_PIN[NUM_MOTORS]  = {38, 49, 44, 34, 30, 27, 22};
+const uint8_t MOTOR_JOINT[NUM_MOTORS] = {0, 1, 1, 2, 3, 4, 5};
+// The motor whose step count gives the joint position
+const uint8_t JOINT_MOTOR[NUM_JOINTS] = {0, 1, 3, 4, 5, 6};
+
+// Steps per joint degree, sign included: gear ratio * microsteps / 1.8 deg.
+// The J3 driver is in full steps. Same values as ang2step() in the micro-ROS firmware.
+const float STEPS_PER_DEG[NUM_MOTORS] = {
+  -10.25f * 8 / 1.8f,   // J1
+    5.45f * 8 / 1.8f,   // J2A
+   -5.45f * 8 / 1.8f,   // J2B
+   22.0f      / 1.8f,   // J3 (full steps)
+   -1.0f  * 8 / 1.8f,   // J4
+   -4.4f  * 8 / 1.8f,   // J5
+   -1.0f  * 8 / 1.8f,   // J6
+};
+
+// Safety limits per motor. MoveIt trajectories should stay below them: when the speed
+// limit is reached, the STATE flag FLAG_SATURATED is set and the joint falls behind.
+// For reference, 4000 steps/s is 88 deg/s on J1 and 165 deg/s on J2; 1500 steps/s is
+// 123 deg/s on J3. The micro-ROS firmware never went above 22.5 deg/s (J3: 180 deg/s).
+const float MAX_STEP_RATE[NUM_MOTORS]  = {4000, 4000, 4000, 1500, 4000, 4000, 4000};      // steps/s
+const float MAX_STEP_ACCEL[NUM_MOTORS] = {20000, 20000, 20000, 6000, 20000, 20000, 20000}; // steps/s^2
+
+// ---------- Gripper ----------
+#define PIN_GRIPPER 52   // servo angle (deg) = gripper joint angle (rad) converted to deg + 180
+
+// ---------- Encoders: AS5600 behind a TCA9548A I2C multiplexer ----------
+#define NUM_ENCODERS 5             // J1..J5 (J6 has none)
+#define TCA9548A_ADDRESS 0x70
+#define AS5600_ADDRESS 0x36
+#define I2C_CLOCK 50000
+// Due pin wired to the TCA9548A RESET pin, or -1 if it is not wired.
+#define MUX_RESET_PIN -1
+const uint8_t ENCODER_CHANNEL[NUM_ENCODERS]  = {1, 2, 6, 3, 4};
+const float ENCODER_DIRECTION[NUM_ENCODERS]  = {-1, 1, 1, 1, -1};
+const float ENCODER_GEAR[NUM_ENCODERS]       = {10.25f, 5.45f, 22.0f, 1.0f, 4.4f};

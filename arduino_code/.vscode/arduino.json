@@ -1,5 +1,5 @@
 {
-    "sketch": "main/main.ino",
+    "sketch": "robot_firmware/robot_firmware.ino",
     "board": "arduino:sam:arduino_due_x_dbg",
     "port": "/dev/ttyACM0",
     "output": ".build/",
