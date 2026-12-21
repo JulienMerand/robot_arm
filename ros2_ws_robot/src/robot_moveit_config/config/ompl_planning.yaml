@@ -7,6 +7,10 @@ request_adapters: >-
   default_planner_request_adapters/FixStartStateCollision
   default_planner_request_adapters/FixStartStatePathConstraints
 start_state_max_bounds_error: 0.1
+# Time parameterization (AddTimeOptimalParameterization): how far, in rad, the
+# timed trajectory may cut a corner of the planned path. The default 0.1 lets it
+# clip the camera boxes of the scene; the result is then rejected as invalid.
+path_tolerance: 0.01
 planner_configs:
   SBLkConfigDefault:
     type: geometric::SBL
@@ -133,6 +137,9 @@ planner_configs:
     type: geometric::TrajOpt
 
 robot_arm:
+  # Collision check every 0.2 % of the state space extent (default 0.5 %),
+  # so thin objects (cam_front is 4 cm thick) are not skipped between checks.
+  longest_valid_segment_fraction: 0.002
   planner_configs:
     - SBLkConfigDefault
     - ESTkConfigDefault
