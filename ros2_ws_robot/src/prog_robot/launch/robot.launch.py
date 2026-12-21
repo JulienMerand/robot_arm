@@ -11,7 +11,8 @@ robot must be in its home pose (every joint at 0) when this starts.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 from moveit_configs_utils.launches import (
@@ -52,6 +53,10 @@ def launch_setup(context):
         ),
     ]
 
+    if LaunchConfiguration("use_scene").perform(context).lower() == "true":
+        scene_file = PathJoinSubstitution([FindPackageShare("prog_robot"), "config", "scene.yaml"])
+        entities.append(Node(package="prog_robot", executable="scene", parameters=[scene_file], output="screen"))
+
     if LaunchConfiguration("use_rviz").perform(context).lower() == "true":
         entities.append(generate_moveit_rviz_launch(moveit_config))
 
@@ -82,5 +87,8 @@ def generate_launch_description():
             "baud_rate", default_value="250000",
             description="Must match LINK_BAUD in arduino_code/robot_firmware/config.h"),
         DeclareLaunchArgument("use_rviz", default_value="true"),
+        DeclareLaunchArgument(
+            "use_scene", default_value="true",
+            description="Add the collision objects of config/scene.yaml to the planning scene"),
         OpaqueFunction(function=launch_setup),
     ])

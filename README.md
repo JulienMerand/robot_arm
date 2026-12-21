@@ -103,6 +103,11 @@ ros2 launch prog_robot real_robot.launch.py serial_port:=/dev/ttyACM0
 Then plan and execute in RViz as usual. Opening the Due's programming port resets
 the board, so the robot takes its zero at every launch.
 
+Both launches add the workspace's collision objects (ground, control box, camera
+mast) to the planning scene. They are boxes listed in
+`ros2_ws_robot/src/prog_robot/config/scene.yaml`: edit that file and rebuild to
+change them, or pass `use_scene:=false` to plan without them.
+
 Release the motors to move the arm by hand, then power them again (the firmware
 takes the joint positions back from the encoders):
 ```bash
