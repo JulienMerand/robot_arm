@@ -85,10 +85,11 @@ void setStepsFromJointDeg(uint8_t j, float deg) {
 }
 
 // The arm may have been moved by hand while the motors were released:
-// take the step counts back from the encoders that work.
+// take the step counts back from the encoders (the last angle each one gave,
+// if it is not answering right now).
 void resyncFromEncoders() {
   for (uint8_t i = 0; i < NUM_ENCODERS; i++) {
-    if (!encoderValid(i)) {
+    if (!encoderSeen(i)) {
       sendLog(proto::LOG_WARN, "J%d: no encoder, position kept from the steps", i + 1);
       continue;
     }
@@ -254,9 +255,10 @@ void sendState() {
     v[j] = radians(stepgenPosition(m) / STEPS_PER_DEG[m]);
     v[NUM_JOINTS + j] = radians(rate[m] / STEPS_PER_DEG[m]);
     // Released, the arm is moved by hand and the step counts do not change:
-    // report the encoder angle instead, so RViz follows the arm. (Encoder i is
-    // on joint i; J6 has none.)
-    if (!motorsOn && j < NUM_ENCODERS && encoderValid(j)) {
+    // report the encoder angle instead, so RViz follows the arm: the last angle
+    // it gave while it is not answering, so a flaky encoder does not make the arm
+    // jump. (Encoder i is on joint i; J6 has none.)
+    if (!motorsOn && j < NUM_ENCODERS && encoderSeen(j)) {
       v[j] = radians(encoderJointDeg(j));
     }
   }

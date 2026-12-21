@@ -129,9 +129,10 @@ encoders, so it follows your hand (J6 has no encoder: it stays where it was).
 
 With the real robot, RViz also shows a transparent "ghost" robot at the encoder
 angles, all the time: when the motors are powered, a gap between the robot and
-its ghost means the arm does not keep up (missed steps). A joint whose encoder
-does not answer, and J6, follow the commands on the ghost. `use_ghost:=false`
-leaves it out.
+its ghost means the arm does not keep up (missed steps). An encoder that stops
+answering keeps the last angle it gave, so a flaky cable does not make the arm
+jump; J6, and a joint whose encoder never answered, follow the commands on the
+ghost. `use_ghost:=false` leaves it out.
 
 Check the hardware and the encoders:
 ```bash

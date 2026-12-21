@@ -157,6 +157,10 @@ bool encoderValid(uint8_t i) {
   return hasZero[i] && error[i] == ENC_OK;
 }
 
+bool encoderSeen(uint8_t i) {
+  return hasZero[i];
+}
+
 void encodersSetJoint(const float* jointDeg) {
   for (uint8_t i = 0; i < NUM_ENCODERS; i++) {
     offsetDeg[i] = jointDeg[i] - motorTravel[i] / ENCODER_GEAR[i];

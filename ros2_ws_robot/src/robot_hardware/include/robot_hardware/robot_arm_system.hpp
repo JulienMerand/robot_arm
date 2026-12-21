@@ -76,7 +76,7 @@ private:
 
   // Interface storage
   std::array<double, kArmJoints> pos_state_{}, vel_state_{}, pos_cmd_{}, vel_cmd_{};
-  std::array<double, kEncoders> encoder_state_;  // NaN until read, and while not answering
+  std::array<double, kEncoders> encoder_state_;  // last good read, NaN until the first
   std::array<bool, kArmJoints> has_encoder_interface_{};
   bool has_gripper_ = false;
   double gripper_cmd_ = 0.0, gripper_state_ = 0.0, gripper_vel_state_ = 0.0;

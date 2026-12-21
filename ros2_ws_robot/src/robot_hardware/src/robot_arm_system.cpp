@@ -355,9 +355,8 @@ void RobotArmSystem::handle_frame()
       std::memcpy(v, p, sizeof(v));
       for (size_t i = 0; i < kEncoders; i++) {
         encoder_error_[i] = p[sizeof(v) + i];
-        // NaN while the encoder does not answer, rather than a stale angle
-        encoder_state_[i] = encoder_error_[i] == 0 ?
-          v[i] : std::numeric_limits<double>::quiet_NaN();
+        // Not answering: keep the last angle it gave (NaN until its first answer)
+        if (encoder_error_[i] == 0) {encoder_state_[i] = v[i];}
       }
       break;
     }

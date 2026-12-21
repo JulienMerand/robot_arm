@@ -30,6 +30,9 @@ bool encodersUpdate(const float* stepJointDeg, bool usePrior);
 float encoderJointDeg(uint8_t i);   // joint angle measured by encoder i
 uint8_t encoderError(uint8_t i);    // result of its last read
 bool encoderValid(uint8_t i);       // has a zero and its last read was good
+// Has answered at least once: encoderJointDeg is then the last angle it gave, kept
+// while it does not answer (a flaky cable must not make the arm jump in RViz)
+bool encoderSeen(uint8_t i);
 
 // The joints are at these angles now (the step counts are set to them too).
 void encodersSetJoint(const float* jointDeg);

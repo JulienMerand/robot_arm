@@ -24,6 +24,8 @@ int32_t counter[NUM_MOTORS];         // the firmware's step count
 int64_t emitted[NUM_MOTORS];         // steps really sent to the driver
 double slip[NUM_JOINTS];             // joint deg lost by skipping
 int dead = -1;                       // encoder that does not answer
+int flaky = -1;                      // encoder that answers every other read
+bool flakyFails = false;
 uint8_t muxMask = 0;
 std::deque<std::pair<uint64_t, std::array<double, NUM_JOINTS>>> history;
 
@@ -69,7 +71,10 @@ uint8_t HostWire::endTransmission() {
   if (addr == TCA9548A_ADDRESS) { sim::muxMask = txBuf.empty() ? 0 : txBuf[0]; return 0; }
   if (addr != AS5600_ADDRESS) return 2;
   for (int i = 0; i < NUM_ENCODERS; i++)
-    if (sim::muxMask == (1 << ENCODER_CHANNEL[i])) return i == sim::dead ? 2 : 0;
+    if (sim::muxMask == (1 << ENCODER_CHANNEL[i])) {
+      if (i == sim::flaky) { sim::flakyFails = !sim::flakyFails; if (sim::flakyFails) return 2; }
+      return i == sim::dead ? 2 : 0;
+    }
   return 2;
 }
 uint8_t HostWire::requestFrom(uint8_t a, uint8_t n) {
@@ -99,7 +104,13 @@ void sendSetpoint(const double* posDeg, const double* velDeg) {
   f[56] = crc8(f + 2, 54);
   Serial.rx.insert(Serial.rx.end(), f, f + 57);
 }
+void sendEnable(bool on) {
+  uint8_t f[6] = {0xAA, 0x55, 0x02, 1, (uint8_t)(on ? 1 : 0), 0};
+  f[5] = crc8(f + 2, 3);
+  Serial.rx.insert(Serial.rx.end(), f, f + 6);
+}
 std::vector<std::string> logs;
+std::vector<std::array<float, 6>> states;  // positions sent in MSG_STATE, deg
 void collectLogs() {
   auto& tx = Serial.tx;
   size_t i = 0;
@@ -107,6 +118,11 @@ void collectLogs() {
     if (tx[i] == 0xAA && tx[i + 1] == 0x55) {
       uint8_t type = tx[i + 2], len = tx[i + 3];
       if (i + 5 + len > tx.size()) break;
+      if (type == 0x81) {
+        float v[12]; memcpy(v, &tx[i + 4], sizeof v);
+        std::array<float, 6> d; for (int j = 0; j < 6; j++) d[j] = degrees(v[j]);
+        states.push_back(d);
+      }
       if (type == 0x83) {
         char buf[80]; snprintf(buf, sizeof buf, "[%6.3f s] %.*s", sim::t / 1e6, len - 1, (const char*)&tx[i + 5]);
         logs.push_back(buf);
@@ -123,11 +139,12 @@ struct Result { std::vector<std::string> logs; double maxTrackErr[6]; double fin
 // Run the firmware for `seconds`. setpoint(t, pos, vel) in joint deg; slips are
 // skips of the motors (motor-shaft degrees) at given times.
 Result run(double seconds, std::function<void(double, double*, double*)> setpoint,
-           std::vector<Slip> slips, int deadEncoder = -1, double trackFrom = 0.5) {
-  sim::t = 0; sim::history.clear(); sim::dead = deadEncoder;
+           std::vector<Slip> slips, int deadEncoder = -1, double trackFrom = 0.5,
+           int flakyEncoder = -1, std::function<void(double)> event = nullptr) {
+  sim::t = 0; sim::history.clear(); sim::dead = deadEncoder; sim::flaky = flakyEncoder;
   for (int m = 0; m < NUM_MOTORS; m++) { sim::rate[m] = sim::frac[m] = 0; sim::counter[m] = 0; sim::emitted[m] = 0; }
   for (int j = 0; j < NUM_JOINTS; j++) sim::slip[j] = 0;
-  Serial.rx.clear(); Serial.tx.clear(); logs.clear();
+  Serial.rx.clear(); Serial.tx.clear(); logs.clear(); states.clear();
   Result r{};
   setup();
   uint64_t nextSp = 0;
@@ -146,6 +163,7 @@ Result run(double seconds, std::function<void(double, double*, double*)> setpoin
       sim::slip[s.joint] += s.motorDeg / (s.joint < NUM_ENCODERS ? ENCODER_GEAR[s.joint] : 1.0);
       s.t = -1;
     }
+    if (event) event(now);
     loop();
     sim::advance(40);
     collectLogs();
@@ -208,6 +226,37 @@ int main() {
   show(e);
   check(count(e, "J4 missed steps") >= 2 && count(e, "J4 missed steps") <= 3, "warnings grouped, at most one per second");
   check(fabs(e.finalErr[3]) < 0.3, "J4 back at its setpoint after the drift");
+
+  printf("F. Motors released, J5 moved 40 deg by hand, its encoder answering every other read; then hold\n");
+  // The PC: release at 0.5 s, hold at 3.5 s; after hold the trajectory controller
+  // holds the position reported at that moment (as motors.py restarts it)
+  static double holdPos[6]; static bool held = false; static size_t stateAtHold = 0;
+  held = false;
+  auto pc = [](double t, double* p, double* v) { if (held) for (int j = 0; j < 6; j++) p[j] = holdPos[j]; };
+  auto events = [](double t) {
+    static int stage; static double last; if (t == 0) { stage = 0; last = 0; }
+    if (stage == 0 && t >= 0.5) { sendEnable(false); stage = 1; }
+    // the hand turns J5 at 20 deg/s from 1 s to 3 s
+    double from = fmax(last, 1.0), to = fmin(t, 3.0);
+    if (stage == 1 && to > from) sim::slip[4] += 20.0 * (to - from);
+    last = t;
+    if (stage == 1 && t >= 3.5) {
+      sendEnable(true); stage = 2;
+      for (int j = 0; j < 6; j++) holdPos[j] = states.back()[j];
+      stateAtHold = states.size(); held = true;
+    }
+  };
+  Result f = run(5.0, pc, {}, -1, 0.5, 4, events);
+  show(f);
+  double maxJump = 0, released = 0;
+  for (size_t k = 1; k < stateAtHold; k++) maxJump = fmax(maxJump, fabs(states[k][4] - states[k - 1][4]));
+  released = states[stateAtHold - 1][4];
+  printf("    J5 reported while released: largest change between two states %.2f deg, last %.2f deg (real %.2f)\n",
+         maxJump, released, sim::actual(4));
+  check(maxJump < 3.0, "no jump while the encoder drops out");
+  check(fabs(released - 40.0) < 2.0, "the reported J5 follows the hand");
+  check(fabs(f.finalErr[4]) < 1.0 && fabs(sim::actual(4) - 40.0) < 2.0, "after hold, J5 stays where the hand left it");
+  check(count(f, "missed steps") == 0, "no missed-step correction");
 
   printf("%s\n", failures ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
   return failures != 0;

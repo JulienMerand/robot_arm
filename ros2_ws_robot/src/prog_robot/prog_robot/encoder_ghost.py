@@ -3,9 +3,10 @@
     ros2 run prog_robot encoder_ghost
 
 Republishes /dynamic_joint_states (from joint_state_broadcaster) on
-/ghost/joint_states, taking each joint's "encoder_position" when it has one
-and the encoder answers, and its "position" otherwise (J6, which has no
-encoder, the gripper, and a joint whose encoder is not answering).
+/ghost/joint_states, taking each joint's "encoder_position" when it has one,
+and its "position" otherwise (J6, which has no encoder, the gripper, and a
+joint whose encoder has not answered yet). An encoder that stops answering
+keeps the last angle it gave (robot_hardware), so the ghost does not jump.
 A robot_state_publisher in the "ghost" namespace turns this into the TF frames
 ghost/..., shown in RViz as a transparent robot (real_robot.launch.py).
 
