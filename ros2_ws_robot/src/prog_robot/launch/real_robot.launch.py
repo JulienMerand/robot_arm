@@ -14,7 +14,7 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("serial_port", default_value="/dev/ttyACM0"),
-        DeclareLaunchArgument("baud_rate", default_value="230400"),
+        DeclareLaunchArgument("baud_rate", default_value="250000"),
         DeclareLaunchArgument("use_rviz", default_value="true"),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(

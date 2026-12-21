@@ -14,7 +14,7 @@
 //       command: position; state: position (= last command, the servo has no feedback)
 //   - optional GPIO "motors": command and state "enable" (1 = powered, 0 = released)
 //
-// Hardware parameters: port (/dev/ttyACM0), baud_rate (230400),
+// Hardware parameters: port (/dev/ttyACM0), baud_rate (250000),
 //   connect_timeout (5.0 s), state_timeout (0.5 s), zero_on_start (true).
 #pragma once
 
@@ -69,7 +69,7 @@ private:
 
   // Parameters
   std::string port_ = "/dev/ttyACM0";
-  int baud_rate_ = 230400;
+  int baud_rate_ = 250000;
   double connect_timeout_ = 5.0;
   double state_timeout_ = 0.5;
   bool zero_on_start_ = true;

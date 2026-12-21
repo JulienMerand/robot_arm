@@ -49,7 +49,7 @@ MoveIt ──FollowJointTrajectory──► robot_arm_controller (JointTrajector
                                         ▼
               simulation: mock_components/GenericSystem   (simu.launch.py)
               real robot: robot_hardware/RobotArmSystem   (real_robot.launch.py)
-                                        │ serial, 230400 baud, binary frames
+                                        │ serial, 250000 baud, binary frames
                                         ▼
                        Arduino Due: arduino_code/robot_firmware
 ```

@@ -26,10 +26,12 @@ speed_t to_speed(int baud_rate)
     case 500000: return B500000;
     case 921600: return B921600;
     case 1000000: return B1000000;
-    default: return 0;
+    default: return 0;  // not a standard rate: set with termios2 (custom_baud.cpp)
   }
 }
 }  // namespace
+
+bool set_custom_baud(int fd, int baud_rate);
 
 SerialPort::~SerialPort()
 {
@@ -39,11 +41,12 @@ SerialPort::~SerialPort()
 bool SerialPort::open(const std::string & port, int baud_rate)
 {
   close();
-  speed_t speed = to_speed(baud_rate);
-  if (speed == 0) {
-    error_ = "unsupported baud rate " + std::to_string(baud_rate);
+  if (baud_rate <= 0) {
+    error_ = "invalid baud rate " + std::to_string(baud_rate);
     return false;
   }
+  const speed_t standard = to_speed(baud_rate);
+  const speed_t speed = standard != 0 ? standard : B38400;  // replaced below for a custom rate
   fd_ = ::open(port.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
   if (fd_ < 0) {
     error_ = "cannot open " + port + ": " + std::strerror(errno);
@@ -64,6 +67,11 @@ bool SerialPort::open(const std::string & port, int baud_rate)
   cfsetospeed(&tty, speed);
   if (tcsetattr(fd_, TCSANOW, &tty) != 0) {
     error_ = std::string("tcsetattr: ") + std::strerror(errno);
+    close();
+    return false;
+  }
+  if (standard == 0 && !set_custom_baud(fd_, baud_rate)) {
+    error_ = "cannot set the baud rate " + std::to_string(baud_rate) + ": " + std::strerror(errno);
     close();
     return false;
   }

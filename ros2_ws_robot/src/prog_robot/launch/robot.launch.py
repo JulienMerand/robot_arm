@@ -79,7 +79,7 @@ def generate_launch_description():
             "serial_port", default_value="/dev/ttyACM0",
             description="Arduino Due programming port (real robot only)"),
         DeclareLaunchArgument(
-            "baud_rate", default_value="230400",
+            "baud_rate", default_value="250000",
             description="Must match LINK_BAUD in arduino_code/robot_firmware/config.h"),
         DeclareLaunchArgument("use_rviz", default_value="true"),
         OpaqueFunction(function=launch_setup),

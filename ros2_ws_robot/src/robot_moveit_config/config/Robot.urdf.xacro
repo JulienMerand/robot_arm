@@ -4,7 +4,7 @@
     <!-- true: simulated joints (mock_components), false: the real robot (robot_hardware) -->
     <xacro:arg name="use_mock_hardware" default="true" />
     <xacro:arg name="serial_port" default="/dev/ttyACM0" />
-    <xacro:arg name="baud_rate" default="230400" />
+    <xacro:arg name="baud_rate" default="250000" />
 
     <!-- Import Robot urdf file -->
     <xacro:include filename="$(find robot_description)/urdf/Robot.xacro" />

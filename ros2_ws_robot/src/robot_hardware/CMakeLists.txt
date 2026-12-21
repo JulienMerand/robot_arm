@@ -19,6 +19,7 @@ endforeach()
 add_library(${PROJECT_NAME} SHARED
   src/robot_arm_system.cpp
   src/serial_port.cpp
+  src/custom_baud.cpp
 )
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 target_include_directories(${PROJECT_NAME} PUBLIC

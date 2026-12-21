@@ -3,11 +3,13 @@
 #include <Arduino.h>
 
 // ---------- Serial link to the PC (robot_hardware) ----------
-// Serial = Programming port (/dev/ttyACM0). At 230400 baud the Due's UART divider
-// is 0.9 % off; 460800 would be 3.5 % off, too much for reliable frames.
+// Serial = Programming port (/dev/ttyACM0), through the 16U2 USB chip.
+// 250000 is exact on both chips: the SAM3X divider is 84 MHz / 16 / 21 and the 16U2's
+// 16 MHz / 8 / 8. Not 230400: the SAM3X truncates its divider (238636 baud, +3.6 %)
+// and the 16U2 runs at 222222 (-3.5 %), so the bytes arrive corrupted.
 // Keep LINK_BAUD equal to the "baud_rate" parameter of robot_hardware.
 #define LINK Serial
-#define LINK_BAUD 230400
+#define LINK_BAUD 250000
 
 // ---------- Timing ----------
 #define STEP_ISR_HZ         25000UL   // step generator tick (40 us)
