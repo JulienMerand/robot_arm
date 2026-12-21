@@ -4,7 +4,6 @@
     "folders": [
         { "name": "Arduino (Due)",  "path": "arduino_code" },
         { "name": "ROS 2 (Humble)", "path": "ros2_ws_robot" },
-        { "name": "Flutter app",    "path": "flutter_app" },
         { "name": "Project root",   "path": "." }
     ],
     "settings": {
@@ -112,7 +111,6 @@
             "ms-vscode.cpptools-extension-pack",
             "ms-python.python",
             "ms-python.vscode-pylance",
-            "dart-code.flutter",
             "smilerobotics.urdf"
         ]
     }
