@@ -11,6 +11,9 @@
 //     and the encoder measures every 40 ms (MSG_ENCODERS);
 //   - decelerates to a stop if the setpoints stop coming (WATCHDOG_US).
 //
+// While the motors are released, MSG_STATE gives the encoder angles of J1..J5
+// (the arm is moved by hand); the step counts are set to them when powered again.
+//
 // At boot the step counts are 0: the robot must be in its home pose.
 // LED on = setpoints are coming in.
 
@@ -193,6 +196,12 @@ void sendState() {
     uint8_t m = JOINT_MOTOR[j];
     v[j] = radians(stepgenPosition(m) / STEPS_PER_DEG[m]);
     v[NUM_JOINTS + j] = radians(rate[m] / STEPS_PER_DEG[m]);
+    // Released, the arm is moved by hand and the step counts do not change:
+    // report the encoder angle instead, so RViz follows the arm. (Encoder i is
+    // on joint i; J6 has none.)
+    if (!motorsOn && j < NUM_ENCODERS && encoderValid(j)) {
+      v[j] = radians(encoderJointDeg(j));
+    }
   }
   memcpy(buf, v, sizeof(v));
   uint8_t flags = 0;

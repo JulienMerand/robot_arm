@@ -8,9 +8,11 @@ Prefer simu.launch.py and real_robot.launch.py, which set use_mock_hardware.
 With the real robot, ros2_control loads robot_hardware/RobotArmSystem, which
 streams the trajectory controller's setpoints to the Arduino at 100 Hz. The
 robot must be in its home pose (every joint at 0) when this starts.
+It also shows a transparent "ghost" robot in RViz at the angles measured by
+the encoders (use_ghost:=false to leave it out; J6 has no encoder).
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetLaunchConfiguration
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.actions import Node
@@ -57,7 +59,30 @@ def launch_setup(context):
         scene_file = PathJoinSubstitution([FindPackageShare("prog_robot"), "config", "scene.yaml"])
         entities.append(Node(package="prog_robot", executable="scene", parameters=[scene_file], output="screen"))
 
+    ghost = real and LaunchConfiguration("use_ghost").perform(context).lower() == "true"
+    if ghost:
+        entities += [
+            # The arm as measured by the encoders, in the TF frames ghost/...
+            Node(package="prog_robot", executable="encoder_ghost", output="screen"),
+            Node(
+                package="robot_state_publisher",
+                executable="robot_state_publisher",
+                namespace="ghost",
+                parameters=[moveit_config.robot_description, {"frame_prefix": "ghost/"}],
+            ),
+            Node(
+                package="tf2_ros",
+                executable="static_transform_publisher",
+                name="ghost_base_tf",
+                arguments=["--frame-id", "base_link", "--child-frame-id", "ghost/base_link"],
+            ),
+        ]
+
     if LaunchConfiguration("use_rviz").perform(context).lower() == "true":
+        if ghost:  # moveit.rviz + the "Ghost (encoders)" display
+            entities.append(SetLaunchConfiguration(
+                "rviz_config",
+                PathJoinSubstitution([FindPackageShare("prog_robot"), "config", "real_robot.rviz"])))
         entities.append(generate_moveit_rviz_launch(moveit_config))
 
     controllers = ["joint_state_broadcaster", "robot_arm_controller", "hand_controller"]
@@ -90,5 +115,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "use_scene", default_value="true",
             description="Add the collision objects of config/scene.yaml to the planning scene"),
+        DeclareLaunchArgument(
+            "use_ghost", default_value="true",
+            description="Real robot: show the arm measured by the encoders as a transparent robot"),
         OpaqueFunction(function=launch_setup),
     ])

@@ -9,6 +9,8 @@ KP * position error, with speed and acceleration limits), in joint space.
     ros2 launch prog_robot real_robot.launch.py serial_port:=/tmp/ttyROBOT
 
 --log FILE writes every setpoint received and every state sent, as CSV.
+--hand-move: while the motors are released, J1 and J2 turn slowly, as if moved by hand.
+--dead-encoder N: encoder N (1..5) never answers (error 2 in MSG_ENCODERS).
 """
 import argparse
 import math
@@ -73,8 +75,9 @@ class Parser:
 
 
 class FakeRobot:
-    def __init__(self, out, log):
+    def __init__(self, out, log, hand_move=False, dead_encoder=0):
         self.out, self.log = out, log
+        self.hand_move, self.dead_encoder = hand_move, dead_encoder
         self.pos = [0.0] * 6
         self.vel = [0.0] * 6
         self.enabled = True
@@ -111,6 +114,9 @@ class FakeRobot:
 
     def control(self, dt, now):
         if not self.enabled:
+            if self.hand_move:  # someone moves the released arm (seen by the encoders)
+                self.pos[0] += 0.3 * dt
+                self.pos[1] -= 0.15 * dt
             return
         age = now - self.sp_time
         fresh = self.have_sp and age < WATCHDOG_S
@@ -140,13 +146,16 @@ class FakeRobot:
             self.log.write("state,%.6f,%s,%d\n" % (now, ",".join("%.6f" % x for x in self.pos + self.vel), flags))
 
     def send_encoders(self):
-        self.send(MSG_ENCODERS, struct.pack("<5f5B", *self.pos[:5], 0, 0, 0, 0, 0))
+        errors = [2 if i + 1 == self.dead_encoder else 0 for i in range(5)]
+        self.send(MSG_ENCODERS, struct.pack("<5f5B", *self.pos[:5], *errors))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--link", default="/tmp/ttyROBOT", help="symlink to create to the pseudo-terminal")
     parser.add_argument("--log", help="CSV file of the setpoints received and states sent")
+    parser.add_argument("--hand-move", action="store_true", help="move J1 and J2 while released")
+    parser.add_argument("--dead-encoder", type=int, default=0, help="encoder (1..5) that never answers")
     args = parser.parse_args()
 
     master, slave = os.openpty()
@@ -159,7 +168,7 @@ def main():
 
     log = open(args.log, "w") if args.log else None
     out_buffer = bytearray()
-    robot = FakeRobot(out_buffer.extend, log)
+    robot = FakeRobot(out_buffer.extend, log, args.hand_move, args.dead_encoder)
     frames = Parser()
     robot.send_log(0, "robot_firmware ready (fake)")
 

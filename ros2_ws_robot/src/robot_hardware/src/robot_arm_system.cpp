@@ -43,6 +43,7 @@ CallbackReturn RobotArmSystem::on_init(const hardware_interface::HardwareInfo & 
   if (hardware_interface::SystemInterface::on_init(info) != CallbackReturn::SUCCESS) {
     return CallbackReturn::ERROR;
   }
+  encoder_state_.fill(std::numeric_limits<double>::quiet_NaN());
 
   // Parameters
   try {
@@ -354,7 +355,9 @@ void RobotArmSystem::handle_frame()
       std::memcpy(v, p, sizeof(v));
       for (size_t i = 0; i < kEncoders; i++) {
         encoder_error_[i] = p[sizeof(v) + i];
-        if (encoder_error_[i] == 0) {encoder_state_[i] = v[i];}
+        // NaN while the encoder does not answer, rather than a stale angle
+        encoder_state_[i] = encoder_error_[i] == 0 ?
+          v[i] : std::numeric_limits<double>::quiet_NaN();
       }
       break;
     }

@@ -116,6 +116,14 @@ ros2 run prog_robot motors release
 ```bash
 ros2 run prog_robot motors hold
 ```
+While the motors are released, RViz shows the arm at the angles measured by the
+encoders, so it follows your hand (J6 has no encoder: it stays where it was).
+
+With the real robot, RViz also shows a transparent "ghost" robot at the encoder
+angles, all the time: when the motors are powered, a gap between the robot and
+its ghost means the arm does not keep up (missed steps). A joint whose encoder
+does not answer, and J6, follow the commands on the ghost. `use_ghost:=false`
+leaves it out.
 
 Check the hardware and the encoders:
 ```bash
