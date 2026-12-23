@@ -7,6 +7,11 @@ default_acceleration_scaling_factor: 0.1
 
 # Specific joint properties can be changed with the keys [max_position, min_position, max_velocity, max_acceleration]
 # Joint limits can be turned off with [has_velocity_limits, has_acceleration_limits]
+# Arm joints, in rad/s and rad/s^2, at a scaling factor of 1.0.
+# Velocity: below the firmware's MAX_STEP_RATE (arduino_code/robot_firmware/config.h), which
+# is 1.53 rad/s on J1, 2.88 on J2, 2.14 on J3, 3.57 on J5. J4 and J6 could get pulses for
+# 15.7 rad/s, but the motors are not known to follow: kept at 3.0.
+# Acceleration: 1.0 is what MoveIt used when no limit was set. Raise it step by step on the arm.
 joint_limits:
   Gripper Servo Joint:
     has_velocity_limits: true
@@ -20,34 +25,34 @@ joint_limits:
     max_acceleration: 0.0
   Joint1:
     has_velocity_limits: true
-    max_velocity: 100.0
-    has_acceleration_limits: false
-    max_acceleration: 0.0
+    max_velocity: 1.4
+    has_acceleration_limits: true
+    max_acceleration: 1.0
   Joint2:
     has_velocity_limits: true
-    max_velocity: 100.0
-    has_acceleration_limits: false
-    max_acceleration: 0.0
+    max_velocity: 2.6
+    has_acceleration_limits: true
+    max_acceleration: 1.0
   Joint3:
     has_velocity_limits: true
-    max_velocity: 100.0
-    has_acceleration_limits: false
-    max_acceleration: 0.0
+    max_velocity: 1.9
+    has_acceleration_limits: true
+    max_acceleration: 1.0
   Joint4:
     has_velocity_limits: true
-    max_velocity: 100.0
-    has_acceleration_limits: false
-    max_acceleration: 0.0
+    max_velocity: 3.0
+    has_acceleration_limits: true
+    max_acceleration: 1.0
   Joint5:
     has_velocity_limits: true
-    max_velocity: 100.0
-    has_acceleration_limits: false
-    max_acceleration: 0.0
+    max_velocity: 3.2
+    has_acceleration_limits: true
+    max_acceleration: 1.0
   Joint6:
     has_velocity_limits: true
-    max_velocity: 100.0
-    has_acceleration_limits: false
-    max_acceleration: 0.0
+    max_velocity: 3.0
+    has_acceleration_limits: true
+    max_acceleration: 1.0
   Pivot Idol Joint:
     has_velocity_limits: true
     max_velocity: 100.0

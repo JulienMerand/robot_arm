@@ -175,6 +175,7 @@ In [`arduino_code/robot_firmware/config.h`](arduino_code/robot_firmware/config.h
   for more, the robot falls behind and `robot_hardware` warns
   "A motor reached its speed limit". Slow the trajectory down in MoveIt
   (velocity scaling) or raise the limit if the motor can do it.
+  Keep the velocities of `robot_moveit_config/config/joint_limits.yaml` below these limits.
 - `KP_POS`: how hard the motors correct a position error. Too high, a joint goes past
   its target when it catches up; too low, it catches up slowly.
 - `SETTLE_STEPS`, `UNSETTLE_STEPS`: when a joint at rest stops, and how far from its
