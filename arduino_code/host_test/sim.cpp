@@ -26,6 +26,7 @@ double slip[NUM_JOINTS];             // joint deg lost by skipping
 int dead = -1;                       // encoder that does not answer
 int flaky = -1;                      // encoder that answers every other read
 bool flakyFails = false;
+int noise = 0;                       // encoder noise: up to +- this many counts (0.088 deg)
 uint8_t muxMask = 0;
 std::deque<std::pair<uint64_t, std::array<double, NUM_JOINTS>>> history;
 
@@ -85,7 +86,8 @@ uint8_t HostWire::requestFrom(uint8_t a, uint8_t n) {
   // firmware: raw = DIRECTION * angle and joint = travel / GEAR (+ zero offset)
   double angle = fmod(ENCODER_DIRECTION[enc] * sim::sensed(enc) * ENCODER_GEAR[enc], 360.0);
   if (angle < 0) angle += 360;
-  uint16_t v = (uint16_t)lround(angle / 360.0 * 4096) & 0x0FFF;
+  int jitter = sim::noise ? rand() % (2 * sim::noise + 1) - sim::noise : 0;
+  uint16_t v = (uint16_t)(lround(angle / 360.0 * 4096) + jitter) & 0x0FFF;
   rxBuf = {(uint8_t)(v >> 8), (uint8_t)(v & 0xFF)};
   return n;
 }
@@ -257,6 +259,61 @@ int main() {
   check(fabs(released - 40.0) < 2.0, "the reported J5 follows the hand");
   check(fabs(f.finalErr[4]) < 1.0 && fabs(sim::actual(4) - 40.0) < 2.0, "after hold, J5 stays where the hand left it");
   check(count(f, "missed steps") == 0, "no missed-step correction");
+
+  // A 2 s move that starts and stops smoothly, then hold: the trajectory controller
+  // keeps sending the last point with a zero velocity. The targets are between two steps.
+  auto smooth = [](double t, double* p, double* v) {
+    double amp[6] = {20.013, 15.02, 25.05, 20.1, 18.03, 20.1}, T = 2, u = t < T ? t / T : 1;
+    for (int j = 0; j < 6; j++) {
+      p[j] = amp[j] * u * u * u * (10 - 15 * u + 6 * u * u);
+      v[j] = t < T ? amp[j] * 30 * u * u * (1 - u) * (1 - u) / T : 0;
+    }
+  };
+  // Steps sent to each motor, and how far the joint goes past its target, from `from` on
+  static long steps[NUM_MOTORS]; static int64_t lastEmitted[NUM_MOTORS]; static double from;
+  auto countSteps = [](double t) {
+    for (int m = 0; m < NUM_MOTORS; m++) {
+      if (t < from) steps[m] = 0;
+      else steps[m] += llabs(sim::emitted[m] - lastEmitted[m]);
+      lastEmitted[m] = sim::emitted[m];
+    }
+  };
+  auto showSteps = []() { printf("    steps of each motor at rest:"); for (long n : steps) printf(" %ld", n); printf("\n"); };
+
+  printf("G. End of a trajectory: rest from 0.5 s after it, noisy encoders\n");
+  sim::noise = 1; from = 2.5;
+  Result g = run(13.0, smooth, {}, -1, 0.0, -1, countSteps);
+  show(g); showSteps();
+  bool still = true; for (long n : steps) still = still && n == 0;
+  check(still, "no motor steps once the trajectory is over");
+  // What the encoder itself can be wrong by: its zero, noise and resolution (0.2 deg of motor)
+  auto encoderErr = [](int j) { return j < NUM_ENCODERS ? 0.2 / ENCODER_GEAR[j] : 0.001; };
+  auto onTarget = [&](const Result& r) {
+    bool ok = true;
+    for (int j = 0; j < 6; j++) ok = ok && fabs(r.finalErr[j]) < 1.0 / fabs(STEPS_PER_DEG[JOINT_MOTOR[j]]) + encoderErr(j);
+    return ok;
+  };
+  check(onTarget(g), "every joint within one step of its target");
+
+  printf("H. Same move, J2..J4 lag by 1.5 deg of motor shaft from 1 s on (load, too small for a skip)\n");
+  from = 5.0;
+  Result h = run(13.0, smooth, {{1.0, 1, -1.5}, {1.0, 2, -1.5}, {1.0, 3, -1.5}}, -1, 0.0, -1, countSteps);
+  show(h); showSteps();
+  check(count(h, "missed steps") == 0, "not taken for missed steps");
+  check(onTarget(h), "the encoders bring the joints back within one step");
+  still = true; for (long n : steps) still = still && n <= 2;
+  check(still, "no oscillation around the target");
+  bool reported = true; for (int j = 0; j < 6; j++) reported = reported && fabs(states.back()[j] - sim::actual(j)) < encoderErr(j);
+  check(reported, "MSG_STATE gives the real joint positions");
+  sim::noise = 0;
+
+  printf("I. J3 set 8 deg away from its target (98 full steps): no overshoot\n");
+  auto step = [](double t, double* p, double* v) { p[2] = t < 0.5 ? 0 : 8.0; };
+  static double top; top = 0;
+  Result i = run(4.0, step, {}, -1, 0.5, -1, [](double t) { if (t == 0) top = 0; top = fmax(top, sim::actual(2)); });
+  show(i);
+  printf("    highest J3 %.2f deg\n", top);
+  check(top < 8.0 + 1.0 / fabs(STEPS_PER_DEG[JOINT_MOTOR[2]]), "J3 does not go past its target");
 
   printf("%s\n", failures ? "SOME CHECKS FAILED" : "ALL CHECKS PASSED");
   return failures != 0;

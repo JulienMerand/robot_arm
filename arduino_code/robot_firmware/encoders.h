@@ -1,6 +1,6 @@
 // AS5600 magnetic encoders on the motor shafts of J1..J5, read through a
-// TCA9548A I2C multiplexer. They only check the step counts: the motors follow
-// the setpoints in open loop.
+// TCA9548A I2C multiplexer. They correct the position given by the step counts
+// (see "Encoder feedback" in config.h).
 #pragma once
 #include <Arduino.h>
 #include "config.h"

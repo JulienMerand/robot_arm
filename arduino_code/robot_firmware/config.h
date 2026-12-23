@@ -20,9 +20,21 @@
 #define MAX_EXTRAPOLATION_S 0.05f     // follow a setpoint's velocity for at most 50 ms
 
 // ---------- Tracking ----------
-// Speed = setpoint velocity + KP_POS * position error.
-// 20 /s: an error of 1 step adds 20 steps/s, an error is halved in ~35 ms.
-#define KP_POS 20.0f
+// Speed = setpoint velocity + KP_POS * position error, where the position is the
+// step count corrected by the encoder (see "Encoder feedback" below).
+// 10 /s: an error of 1 step adds 10 steps/s, an error is halved in ~70 ms.
+// Too high, the joint comes back on its target faster than MAX_STEP_ACCEL lets it brake,
+// and goes past it: this starts at errors of about 2 * MAX_STEP_ACCEL / KP_POS^2 steps
+// (120 on J3, 400 elsewhere; at 20 /s it was 30 on J3).
+#define KP_POS 10.0f
+
+// A target is almost never exactly on a step: without a dead band, a joint at rest
+// keeps stepping back and forth around it, whatever KP_POS is. When the setpoint
+// velocity is 0, a joint within SETTLE_STEPS of its target stops there, and moves
+// again only when it is more than UNSETTLE_STEPS away. Keep SETTLE_STEPS >= 0.5 (the
+// nearest step can be that far) and UNSETTLE_STEPS well above it (encoder noise).
+#define SETTLE_STEPS   0.5f
+#define UNSETTLE_STEPS 1.0f
 
 // ---------- Motors ----------
 #define NUM_JOINTS 6
@@ -70,14 +82,26 @@ const uint8_t ENCODER_CHANNEL[NUM_ENCODERS]  = {1, 2, 6, 3, 4};
 const float ENCODER_DIRECTION[NUM_ENCODERS]  = {-1, 1, 1, 1, -1};
 const float ENCODER_GEAR[NUM_ENCODERS]       = {10.25f, 5.45f, 22.0f, 1.0f, 4.4f};
 
+// ---------- Encoder feedback ----------
+// The control loop follows position = step count + correction. At each read of an
+// encoder (every 40 ms), the correction moves by ENCODER_GAIN of what is left between
+// the encoder and that position: 0.2 = settled in about 0.5 s. The step count gives
+// the fast, smooth part of the position; the encoder removes its error (a motor
+// lagging under load). The raw encoder angle is not used directly in the loop: it is
+// too old (up to 40 ms) and would make the joint oscillate.
+// 0 = steps only for this joint (the missed-step supervisor still works). J6 has no
+// encoder. J4 has no gearbox, so an encoder error goes to the joint undivided: lower
+// its gain first if J4 moves less evenly than before.
+const float ENCODER_GAIN[NUM_ENCODERS] = {0.2f, 0.2f, 0.2f, 0.2f, 0.2f};
+
 // ---------- Missed-step supervisor ----------
-// The motors follow the setpoints in open loop: a motor that skips (too much load,
-// speed or a collision) loses its position without the step count knowing it.
+// A motor that skips (too much load, speed or a collision) loses its position without
+// the step count knowing it. This is too large for the smooth correction above.
 // A stepper skips 4 full steps (7.2 deg of motor shaft) at a time, and lags by at
 // most 1 full step (1.8 deg) under load without skipping. When an encoder and the
 // step count disagree by more than MISSED_STEP_MOTOR_DEG of motor shaft on
 // MISSED_STEP_READS reads in a row (one read of each encoder every 40 ms), the
-// step count of the joint is set to the encoder: the motor then goes back on the
+// step count of the joint is set to the encoder at once: the motor then goes back on the
 // trajectory, and a warning is sent (at most one per MISSED_STEP_REPORT_MS per joint).
 // 0 disables the supervisor for a joint.
 const float MISSED_STEP_MOTOR_DEG[NUM_ENCODERS] = {5, 5, 5, 5, 5};

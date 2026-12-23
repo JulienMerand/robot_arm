@@ -56,8 +56,8 @@ MoveIt ──FollowJointTrajectory──► robot_arm_controller (JointTrajector
 ```
 
 **robot_hardware** (`RobotArmSystem`) is a ros2_control plugin. Every control cycle:
-- `read()` takes the joint positions and velocities sent by the firmware (from its
-  step counts) and the encoder measures;
+- `read()` takes the joint positions and velocities sent by the firmware (its step
+  counts corrected by the encoders) and the raw encoder measures;
 - `write()` sends the controller's position and velocity commands.
 
 **robot_firmware** follows the latest setpoint:
@@ -65,13 +65,21 @@ MoveIt ──FollowJointTrajectory──► robot_arm_controller (JointTrajector
   with speed and acceleration limits (`config.h`);
 - the step pulses are made in a timer interrupt, so they never stop while the
   firmware talks to the PC or reads the encoders;
+- the position is the step count corrected by the encoder (J1..J5);
+- at the end of a move, a joint stops on the step nearest to its target
+  (`SETTLE_STEPS`) instead of stepping back and forth around it;
 - it sends the joint positions every 10 ms and the encoders every 40 ms;
 - if the setpoints stop coming for 200 ms, it decelerates to a stop.
 
 The encoders (AS5600, J1..J5) are reported as the `encoder_position` state
-interface, on `/dynamic_joint_states`. They do not drive the control loop: a
-stepper moves exactly the steps it is sent, unless it skips. The firmware's
-**missed-step supervisor** watches for that: when a joint's encoder and its step
+interface, on `/dynamic_joint_states`. They also close the control loop. The step
+count alone does not see a motor lag under load, so at each read (every 40 ms) the
+firmware moves its position a little towards the encoder (`ENCODER_GAIN`), and the
+control loop compensates. The raw encoder angle does not drive the loop directly:
+it is up to 40 ms old, which would make the joint oscillate.
+
+Skipped steps are too large for this smooth correction. The firmware's
+**missed-step supervisor** watches for them: when a joint's encoder and its step
 count disagree by more than 5 deg of motor shaft (a skip is 7.2 deg, 4 full
 steps) on two reads in a row, it sets the step count to the encoder, and the
 control loop brings the joint back on the trajectory. ROS shows a warning such as
@@ -129,7 +137,7 @@ encoders, so it follows your hand (J6 has no encoder: it stays where it was).
 
 With the real robot, RViz also shows a transparent "ghost" robot at the encoder
 angles, all the time: when the motors are powered, a gap between the robot and
-its ghost means the arm does not keep up (missed steps). An encoder that stops
+its ghost means the arm does not keep up (missed steps, or a lag not corrected yet). An encoder that stops
 answering keeps the last angle it gave, so a flaky cable does not make the arm
 jump; J6, and a joint whose encoder never answered, follow the commands on the
 ghost. `use_ghost:=false` leaves it out.
@@ -167,7 +175,11 @@ In [`arduino_code/robot_firmware/config.h`](arduino_code/robot_firmware/config.h
   for more, the robot falls behind and `robot_hardware` warns
   "A motor reached its speed limit". Slow the trajectory down in MoveIt
   (velocity scaling) or raise the limit if the motor can do it.
-- `KP_POS`: how hard the motors correct a position error.
+- `KP_POS`: how hard the motors correct a position error. Too high, a joint goes past
+  its target when it catches up; too low, it catches up slowly.
+- `SETTLE_STEPS`, `UNSETTLE_STEPS`: when a joint at rest stops, and how far from its
+  target it must be to move again. If a joint still ticks at rest, raise `UNSETTLE_STEPS`.
+- `ENCODER_GAIN`: how fast the encoder corrects the step count, per joint (0 = steps only).
 - `STEPS_PER_DEG`: gear ratios, microstepping and directions.
 - `MISSED_STEP_MOTOR_DEG`, `MISSED_STEP_READS`: when the missed-step supervisor
   corrects a joint (0 disables it for that joint). A joint that keeps being

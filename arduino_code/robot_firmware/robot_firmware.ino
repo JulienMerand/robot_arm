@@ -4,14 +4,15 @@
 // Every 10 ms the PC sends a setpoint: the position and velocity of each joint
 // at that instant, as computed by the joint trajectory controller. The firmware:
 //   - follows it: motor speed = setpoint velocity + KP_POS * position error,
-//     updated at 500 Hz, with speed and acceleration limits;
+//     updated at 500 Hz, with speed and acceleration limits. The position is the
+//     step count corrected by the encoder (ENCODER_GAIN, config.h);
 //   - makes the step pulses in a timer interrupt (stepgen), so they never stop
 //     while the loop talks to the PC or reads the encoders;
-//   - sends the joint positions from the step counts every 10 ms (MSG_STATE)
-//     and the encoder measures every 40 ms (MSG_ENCODERS);
+//   - sends these joint positions every 10 ms (MSG_STATE) and the raw encoder
+//     measures every 40 ms (MSG_ENCODERS);
 //   - decelerates to a stop if the setpoints stop coming (WATCHDOG_US);
-//   - checks the step counts against the encoders, and sets them back to the
-//     encoders when a motor missed steps (missed-step supervisor, config.h).
+//   - sets the step count to the encoder at once when a motor missed steps
+//     (missed-step supervisor, config.h).
 //
 // While the motors are released, MSG_STATE gives the encoder angles of J1..J5
 // (the arm is moved by hand); the step counts are set to them when powered again.
@@ -35,6 +36,10 @@ bool haveSetpoint = false;
 bool motorsOn = true;
 float rate[NUM_MOTORS];        // commanded speed of each motor, steps/s
 bool saturated = false;        // a motor reached its speed limit since the last STATE
+bool settled[NUM_MOTORS];      // at rest on the step nearest to its target
+
+// Encoder - step count, filtered, joint degrees (0 for J6, which has no encoder)
+float encoderCorrection[NUM_JOINTS];
 
 Servo gripper;
 int gripperDeg = -1;           // -1 = not attached yet
@@ -74,11 +79,18 @@ float jointDegFromSteps(uint8_t j) {
   return stepgenPosition(m) / STEPS_PER_DEG[m];
 }
 
+// Position used by the control loop: step count corrected by the encoder
+float jointDeg(uint8_t j) {
+  return jointDegFromSteps(j) + encoderCorrection[j];
+}
+
 void stepJointDegs(float* deg) {
   for (uint8_t j = 0; j < NUM_JOINTS; j++) deg[j] = jointDegFromSteps(j);
 }
 
+// The joint is at this angle now
 void setStepsFromJointDeg(uint8_t j, float deg) {
+  encoderCorrection[j] = 0;
   for (uint8_t m = 0; m < NUM_MOTORS; m++) {
     if (MOTOR_JOINT[m] == j) stepgenSetPosition(m, lroundf(deg * STEPS_PER_DEG[m]));
   }
@@ -93,7 +105,7 @@ void resyncFromEncoders() {
       sendLog(proto::LOG_WARN, "J%d: no encoder, position kept from the steps", i + 1);
       continue;
     }
-    float moved = encoderJointDeg(i) - jointDegFromSteps(i);
+    float moved = encoderJointDeg(i) - jointDeg(i);
     setStepsFromJointDeg(i, encoderJointDeg(i));
     long tenths = lroundf(moved * 10);  // no %f in the Due's printf
     if (labs(tenths) > 5) {
@@ -106,7 +118,7 @@ void resyncFromEncoders() {
   encodersRebase(deg);
 }
 
-// ---------- Missed-step supervisor ----------
+// ---------- Encoder feedback and missed-step supervisor ----------
 
 uint8_t overCount[NUM_ENCODERS];        // reads in a row over the threshold
 uint16_t corrections[NUM_ENCODERS];     // corrections not reported yet
@@ -122,15 +134,22 @@ void supervisorReset() {
 // AS5600 output lags by ~2 ms, so the threshold grows by the distance moved
 // during the read. A fast motor that skips is caught when it slows down: lost
 // steps do not come back.
-void superviseSteps(uint8_t i, float stepBefore, float stepAfter) {
-  if (!motorsOn || !encoderValid(i) || MISSED_STEP_MOTOR_DEG[i] <= 0) {
+// Below the threshold, the difference goes smoothly into encoderCorrection.
+void useEncoder(uint8_t i, float stepBefore, float stepAfter) {
+  if (!motorsOn || !encoderValid(i)) {  // the correction stays as it is
     overCount[i] = 0;
     return;
   }
   float err = encoderJointDeg(i) - 0.5f * (stepBefore + stepAfter);  // joint degrees
-  float limit = MISSED_STEP_MOTOR_DEG[i] / ENCODER_GEAR[i] + fabsf(stepAfter - stepBefore);
-  if (fabsf(err) < limit) {
+  float moved = fabsf(stepAfter - stepBefore);
+  if (MISSED_STEP_MOTOR_DEG[i] <= 0 || fabsf(err) < MISSED_STEP_MOTOR_DEG[i] / ENCODER_GEAR[i] + moved) {
     overCount[i] = 0;
+    // While moving, the instant of the measure is only known within about half of the
+    // read: a difference that this explains is not an error of the step count.
+    float left = err - encoderCorrection[i];
+    float unsure = 0.5f * moved;
+    if (left > unsure) encoderCorrection[i] += ENCODER_GAIN[i] * (left - unsure);
+    else if (left < -unsure) encoderCorrection[i] += ENCODER_GAIN[i] * (left + unsure);
     return;
   }
   if (++overCount[i] < MISSED_STEP_READS) return;
@@ -140,6 +159,7 @@ void superviseSteps(uint8_t i, float stepBefore, float stepAfter) {
   for (uint8_t m = 0; m < NUM_MOTORS; m++) {
     if (MOTOR_JOINT[m] == i) stepgenAddPosition(m, lroundf(err * STEPS_PER_DEG[m]));
   }
+  encoderCorrection[i] = 0;  // the step count is right again
   encodersShiftSteps(i, err);
   corrections[i]++;
   correctedDeg[i] += err;
@@ -165,6 +185,7 @@ void setMotorsOn(bool on) {
   for (uint8_t m = 0; m < NUM_MOTORS; m++) {
     digitalWrite(ENA_PIN[m], on ? MOTOR_ON_LEVEL : !MOTOR_ON_LEVEL);
     rate[m] = 0;
+    settled[m] = false;
     stepgenSetRate(m, 0);
   }
   haveSetpoint = false;  // wait for a setpoint made after this change
@@ -233,8 +254,13 @@ void controlUpdate(float dt) {
     float want = 0;  // no fresh setpoint: decelerate to a stop
     if (fresh) {
       uint8_t j = MOTOR_JOINT[m];
-      float target = (spPos[j] + spVel[j] * ext) * STEPS_PER_DEG[m];
-      want = spVel[j] * STEPS_PER_DEG[m] + KP_POS * (target - stepgenPosition(m));
+      float vel = spVel[j] * STEPS_PER_DEG[m];
+      float target = (spPos[j] + spVel[j] * ext - encoderCorrection[j]) * STEPS_PER_DEG[m];
+      float err = target - stepgenPosition(m);
+      // At rest, stop on the nearest step instead of hunting around the target
+      bool resting = fabsf(vel) < 1.0f;  // less than 1 step/s
+      settled[m] = resting && fabsf(err) <= (settled[m] ? UNSETTLE_STEPS : SETTLE_STEPS);
+      want = settled[m] ? 0 : vel + KP_POS * err;
     }
     if (fabsf(want) > MAX_STEP_RATE[m]) {
       want = copysignf(MAX_STEP_RATE[m], want);
@@ -252,7 +278,7 @@ void sendState() {
   float v[12];
   for (uint8_t j = 0; j < NUM_JOINTS; j++) {
     uint8_t m = JOINT_MOTOR[j];
-    v[j] = radians(stepgenPosition(m) / STEPS_PER_DEG[m]);
+    v[j] = radians(jointDeg(j));
     v[NUM_JOINTS + j] = radians(rate[m] / STEPS_PER_DEG[m]);
     // Released, the arm is moved by hand and the step counts do not change:
     // report the encoder angle instead, so RViz follows the arm: the last angle
@@ -283,7 +309,7 @@ void encoderUpdate() {
   stepJointDegs(deg);
   bool roundDone = encodersUpdate(deg, motorsOn);
   uint8_t read = encodersLastRead();
-  superviseSteps(read, deg[read], jointDegFromSteps(read));
+  useEncoder(read, deg[read], jointDegFromSteps(read));
   if (!roundDone) return;
   reportMissedSteps();
 
@@ -319,7 +345,9 @@ void setup() {
     pinMode(ENA_PIN[m], OUTPUT);
     digitalWrite(ENA_PIN[m], MOTOR_ON_LEVEL);
     rate[m] = 0;
+    settled[m] = false;
   }
+  for (uint8_t j = 0; j < NUM_JOINTS; j++) encoderCorrection[j] = 0;
   stepgenBegin();
   encodersBegin();
 
