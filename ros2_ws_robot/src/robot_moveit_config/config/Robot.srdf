@@ -40,7 +40,7 @@
         <joint name="Joint2" value="-0.746"/>
         <joint name="Joint3" value="2.082"/>
         <joint name="Joint4" value="0"/>
-        <joint name="Joint5" value="0.758"/>
+        <joint name="Joint5" value="-0.758"/>
         <joint name="Joint6" value="0"/>
     </group_state>
     <group_state name="open" group="hand">

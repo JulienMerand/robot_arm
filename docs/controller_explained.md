@@ -13,7 +13,7 @@ the launch file against `fake_firmware.py`, not from the real arm.
 3. [One control cycle, every 10 ms](#3-one-control-cycle-every-10-ms)
 4. [The C++ code, function by function](#4-the-c-code-function-by-function)
 5. [The Arduino side](#5-the-arduino-side)
-6. [Releasing and holding the motors](#6-releasing-and-holding-the-motors)
+6. [Releasing, holding and zeroing the motors](#6-releasing-holding-and-zeroing-the-motors)
 7. [When something fails](#7-when-something-fails)
 8. [Traps to know about](#8-traps-to-know-about)
 9. [Rebuilding it yourself](#9-rebuilding-it-yourself)
@@ -129,7 +129,7 @@ The four controllers, from
 | `joint_state_broadcaster` | nothing | Publishes the states on `/joint_states` and `/dynamic_joint_states` |
 | `robot_arm_controller` | position + velocity of J1..J6 | Follows trajectories |
 | `hand_controller` | `Servo Joint/position` | Gripper |
-| `motors_controller` | `motors/enable` | Powers / releases the motors (real robot only) |
+| `motors_controller` | `motors/enable`, `motors/zero` | Powers / releases the motors, sets the zero (real robot only) |
 
 ### 2.4 The startup, in order
 
@@ -310,7 +310,8 @@ It never waits for data. If nothing new arrived, the previous state stays in pla
    sent only on a change, by comparing with `sent_motors_`. When powering on, it sets
    `syncing_`.
 2. **Gripper.** The servo has no feedback, so its state is a copy of its command.
-3. **Setpoint.** While `syncing_`, sends nothing. Otherwise sends the setpoint, in
+3. **Zero.** `update_zero()` handles a `motors/zero` request (section 6).
+4. **Setpoint.** While `syncing_` or during a zero, sends nothing. Otherwise sends the setpoint, in
    "hold" mode if the motors are released.
 
 #### `send_setpoint(hold)`
@@ -498,19 +499,19 @@ and stay powered.
 
 ---
 
-## 6. Releasing and holding the motors
+## 6. Releasing, holding and zeroing the motors
 
-`ros2 run prog_robot motors release` / `hold` is the most delicate sequence, because
+`ros2 run prog_robot motors release` / `hold` / `zero` is the most delicate sequence, because
 the arm moves while nobody controls it.
 
 **Release**
 1. Deactivate `robot_arm_controller`, so that nothing commands the arm.
-2. Publish 0 on `/motors_controller/commands`. `write()` sends `MSG_ENABLE 0`.
+2. Publish `[0, 0]` (enable, zero) on `/motors_controller/commands`. `write()` sends `MSG_ENABLE 0`.
 3. The firmware cuts the current and now reports the **encoder** angles for J1..J5, so
    RViz follows your hand. J6 has no encoder and keeps its old value.
 
 **Hold**
-1. Publish 1. `write()` sends `MSG_ENABLE 1`, sets `syncing_`, and stops sending
+1. Publish `[1, 0]`. `write()` sends `MSG_ENABLE 1`, sets `syncing_`, and stops sending
    setpoints.
 2. The firmware sets its step counts from the encoders, then powers the motors.
 3. The next `MSG_STATE` with the "enabled" flag carries the true position.
@@ -525,6 +526,18 @@ controller also starts from the last value of the command interface
 
 In the test, J1 was released at 1.003 rad and moved to 1.945 rad. The first setpoint
 after `hold` was 1.945 rad: no jump.
+
+**Zero** (the arm was put back in its home pose by hand)
+1. Deactivate `robot_arm_controller`. The hardware refuses the zero while a controller
+   commands the arm: that controller would bring the arm back to its old position.
+2. Publish `[1, 1]`. `write()` powers the motors if needed, and sends no setpoint until
+   the zero is over, so the arm is never sent to a position measured from the old zero.
+3. Wait for a good read of every encoder that has worked before. If an encoder dropped
+   out while the arm was moved, its rotation would otherwise be counted after the zero,
+   and the firmware would move the joint to "correct" it. After 2 s, the zero is refused.
+4. Send `MSG_SET_POSITION` with zeros, as at startup. When `MSG_STATE` reports 0
+   everywhere, `pos_cmd_` is set to 0 and the state `motors/zero` goes to 1.
+5. Publish `[1, 0]`, ready for the next request, and reactivate `robot_arm_controller`.
 
 ---
 

@@ -53,10 +53,13 @@
             </joint>
 
             <xacro:unless value="${use_mock_hardware}">
-                <!-- 1 = motors powered, 0 = released (see motors_controller) -->
+                <!-- See motors_controller. enable: 1 = motors powered, 0 = released.
+                     zero: 1 = the arm is in its home pose, take every joint to 0 -->
                 <gpio name="motors">
                     <command_interface name="enable"/>
+                    <command_interface name="zero"/>
                     <state_interface name="enable"/>
+                    <state_interface name="zero"/>
                 </gpio>
             </xacro:unless>
         </ros2_control>

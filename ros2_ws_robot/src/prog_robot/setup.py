@@ -24,6 +24,7 @@ setup(
         "console_scripts": [
             "motors = prog_robot.motors:main",
             "scene = prog_robot.scene:main",
+            "go_to = prog_robot.go_to:main",
             "encoder_ghost = prog_robot.encoder_ghost:main",
         ],
     },

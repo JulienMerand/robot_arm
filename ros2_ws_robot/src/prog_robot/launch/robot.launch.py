@@ -10,9 +10,19 @@ streams the trajectory controller's setpoints to the Arduino at 100 Hz. The
 robot must be in its home pose (every joint at 0) when this starts.
 It also shows a transparent "ghost" robot in RViz at the angles measured by
 the encoders (use_ghost:=false to leave it out; J6 has no encoder).
+
+go_to_ready:=true moves the arm to the "ready" pose of the SRDF, once the
+controllers are active and the collision objects are in the planning scene.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetLaunchConfiguration
+from launch.actions import (
+    DeclareLaunchArgument,
+    LogInfo,
+    OpaqueFunction,
+    RegisterEventHandler,
+    SetLaunchConfiguration,
+)
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.actions import Node
@@ -23,6 +33,26 @@ from moveit_configs_utils.launches import (
     generate_rsp_launch,
     generate_static_virtual_joint_tfs_launch,
 )
+
+
+def start_after(required, node):
+    """Start node when every action of required has exited without error."""
+    waiting = list(required)
+
+    def on_exit(action):
+        def handle(event, context):
+            if context.is_shutdown:
+                return None
+            if event.returncode != 0:
+                return LogInfo(msg=f"{event.process_name} failed: the arm will not go to its ready pose")
+            waiting.remove(action)
+            return None if waiting else node
+        return handle
+
+    return [
+        RegisterEventHandler(OnProcessExit(target_action=action, on_exit=on_exit(action)))
+        for action in required
+    ]
 
 
 def launch_setup(context):
@@ -43,6 +73,8 @@ def launch_setup(context):
     )
     controllers_file = str(moveit_config.package_path / "config/ros2_controllers.yaml")
 
+    before_moving = []  # what must succeed before the arm goes to its ready pose
+
     entities = [
         generate_static_virtual_joint_tfs_launch(moveit_config),
         generate_rsp_launch(moveit_config),
@@ -57,7 +89,9 @@ def launch_setup(context):
 
     if LaunchConfiguration("use_scene").perform(context).lower() == "true":
         scene_file = PathJoinSubstitution([FindPackageShare("prog_robot"), "config", "scene.yaml"])
-        entities.append(Node(package="prog_robot", executable="scene", parameters=[scene_file], output="screen"))
+        scene = Node(package="prog_robot", executable="scene", parameters=[scene_file], output="screen")
+        entities.append(scene)
+        before_moving.append(scene)
 
     ghost = real and LaunchConfiguration("use_ghost").perform(context).lower() == "true"
     if ghost:
@@ -89,14 +123,19 @@ def launch_setup(context):
     if real:
         controllers.append("motors_controller")
     for controller in controllers:
-        entities.append(
-            Node(
-                package="controller_manager",
-                executable="spawner",
-                arguments=[controller, "--controller-manager", "/controller_manager"],
-                output="screen",
-            )
+        spawner = Node(
+            package="controller_manager",
+            executable="spawner",
+            arguments=[controller, "--controller-manager", "/controller_manager"],
+            output="screen",
         )
+        entities.append(spawner)
+        before_moving.append(spawner)
+
+    if LaunchConfiguration("go_to_ready").perform(context).lower() == "true":
+        go_to_ready = Node(package="prog_robot", executable="go_to", arguments=["ready"], output="screen")
+        # First, so that no exit is missed
+        entities = start_after(before_moving, go_to_ready) + entities
     return entities
 
 
@@ -118,5 +157,8 @@ def generate_launch_description():
         DeclareLaunchArgument(
             "use_ghost", default_value="true",
             description="Real robot: show the arm measured by the encoders as a transparent robot"),
+        DeclareLaunchArgument(
+            "go_to_ready", default_value="false",
+            description="Move the arm to its ready pose at the end of the startup"),
         OpaqueFunction(function=launch_setup),
     ])

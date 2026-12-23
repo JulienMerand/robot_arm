@@ -12,9 +12,10 @@ controller_manager:
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
 
-    # Real robot only: powers / releases the motors (GPIO motors/enable)
+    # Real robot only: powers / releases the motors (GPIO motors/enable),
+    # and sets the zero of the joints (motors/zero). Used by: ros2 run prog_robot motors
     motors_controller:
-      type: forward_command_controller/ForwardCommandController
+      type: forward_command_controller/MultiInterfaceForwardCommandController
 
 hand_controller:
   ros__parameters:
@@ -40,6 +41,7 @@ robot_arm_controller:
 
 motors_controller:
   ros__parameters:
-    joints:
-      - motors
-    interface_name: enable
+    joint: motors
+    interface_names:  # order of the values on /motors_controller/commands
+      - enable
+      - zero

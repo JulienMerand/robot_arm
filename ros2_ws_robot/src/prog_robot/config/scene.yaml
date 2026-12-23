@@ -4,7 +4,7 @@
 scene:
   ros__parameters:
     frame_id: world
-    boxes: [ground, cmd_box, tube_cam, cam_back, cam_front]
+    boxes: [ground, cmd_box] #, tube_cam, cam_back, cam_front]
     ground:    {size: [0.80, 0.40, 0.06],  position: [0.100, 0.0, -0.0300]}
     cmd_box:   {size: [0.15, 0.40, 0.15],  position: [-0.225, 0.0, 0.0750]}
     tube_cam:  {size: [0.03, 0.03, 0.535], position: [0.500, 0.0, 0.2675]}

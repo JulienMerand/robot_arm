@@ -92,7 +92,7 @@ const float ENCODER_GEAR[NUM_ENCODERS]       = {10.25f, 5.45f, 22.0f, 1.0f, 4.4f
 // 0 = steps only for this joint (the missed-step supervisor still works). J6 has no
 // encoder. J4 has no gearbox, so an encoder error goes to the joint undivided: lower
 // its gain first if J4 moves less evenly than before.
-const float ENCODER_GAIN[NUM_ENCODERS] = {0.2f, 0.2f, 0.2f, 0.2f, 0.2f};
+const float ENCODER_GAIN[NUM_ENCODERS] = {0.2f, 0.2f, 0.2f, 0.0f, 0.2f};
 
 // ---------- Missed-step supervisor ----------
 // A motor that skips (too much load, speed or a collision) loses its position without
@@ -104,6 +104,6 @@ const float ENCODER_GAIN[NUM_ENCODERS] = {0.2f, 0.2f, 0.2f, 0.2f, 0.2f};
 // step count of the joint is set to the encoder at once: the motor then goes back on the
 // trajectory, and a warning is sent (at most one per MISSED_STEP_REPORT_MS per joint).
 // 0 disables the supervisor for a joint.
-const float MISSED_STEP_MOTOR_DEG[NUM_ENCODERS] = {5, 5, 5, 5, 5};
+const float MISSED_STEP_MOTOR_DEG[NUM_ENCODERS] = {5, 5, 5, 0, 5};
 #define MISSED_STEP_READS     2
 #define MISSED_STEP_REPORT_MS 1000UL

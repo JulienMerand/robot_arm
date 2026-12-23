@@ -116,8 +116,20 @@ Real robot (put it in its home pose first: every joint at 0):
 ros2 launch prog_robot real_robot.launch.py serial_port:=/dev/ttyACM0
 ```
 
+The launch asks you to confirm the home pose, then moves the arm to its `ready`
+pose, once the controllers are active and the collision objects are in the planning
+scene. If you answer no, nothing starts. `go_to_ready:=false` skips the question and
+the move (in simulation, the move is off by default: `go_to_ready:=true` to have it).
+
 Then plan and execute in RViz as usual. Opening the Due's programming port resets
-the board, so the robot takes its zero at every launch.
+the board, so the robot takes its zero at every launch, wherever the arm is: the
+encoders are zeroed too, and nothing can detect a wrong start pose. **Bring the arm
+back to its home pose before you stop the launch:**
+```bash
+ros2 run prog_robot go_to home
+```
+`go_to` takes any pose of the group `robot_arm` in `Robot.srdf`, and moves at 10 % of
+the maximum speed (`--ros-args -p velocity_scaling:=0.2` to change it).
 
 Both launches add the workspace's collision objects (ground, control box, camera
 mast) to the planning scene. They are boxes listed in
@@ -132,6 +144,15 @@ ros2 run prog_robot motors release
 ```bash
 ros2 run prog_robot motors hold
 ```
+
+If the zero is wrong (after a crash, or a bad encoder), release the motors, put every
+joint back in its home pose by hand, J6 included, then:
+```bash
+ros2 run prog_robot motors zero
+```
+It asks for a confirmation, powers the motors and takes every joint to 0 there, as a
+launch does. If an encoder worked and then stopped answering, it refuses: launch again.
+
 While the motors are released, RViz shows the arm at the angles measured by the
 encoders, so it follows your hand (J6 has no encoder: it stays where it was).
 
